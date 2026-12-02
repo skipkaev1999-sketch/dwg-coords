@@ -140,6 +140,8 @@ export function flatten(db) {
     addText(ocs(m, tb), p.x, p.y, tb.textHeight, tb.rotation || 0, tb.xScale, cleanText(tb.text), ha, va, layer, rgb, 1, q);
   };
   const skipped = {};
+  let patBudget = 600000; // pattern segments for the whole drawing
+  const PG = []; // one group per pattern hatch, so each can be culled and skipped when too dense
   const Z = (cx, z) => cx.zo + cx.zs * (z || 0);
 
   const ent = (e, cx) => {
@@ -258,8 +260,22 @@ export function flatten(db) {
         break;
       }
       case 'HATCH': {
-        const mm = ocs(m, e), g = grp(layer, rgb, (e.solidFill === 1 || e.gradientFlag === 1) ? 1 : 2);
-        for (const p of e.boundaryPaths || []) { const pts = hatchPath(p); if (pts.length >= 6) poly(g, mm, pts, true); }
+        const mm = ocs(m, e), loops = [];
+        for (const p of e.boundaryPaths || []) { const pts = hatchPath(p); if (pts.length >= 6) loops.push(pts); }
+        if (e.solidFill === 1 || e.gradientFlag === 1) { const g = grp(layer, rgb, 1); for (const l of loops) poly(g, mm, l, true); }
+        else if (patBudget > 0 && loops.length && (e.definitionLines || []).length) {
+          // pattern hatch: real pattern lines clipped to the boundary, as AutoCAD shows them
+          const r = hatchLines(loops, e.definitionLines);
+          if (r) {
+            const sp = r.sp * Math.sqrt(Math.abs(mm[0] * mm[3] - mm[1] * mm[2])), segs = r.segs;
+            let g;
+            if (PG.length < 3000) { g = { layer, rgb, kind: 3, d: [], sp }; PG.push(g); }
+            else { g = grp(layer, rgb, 3); g.sp = Math.min(g.sp ?? Infinity, sp); }
+            patBudget -= segs.length / 4;
+            for (let i = 0; i < segs.length; i += 4) poly(g, mm, [segs[i], segs[i + 1], segs[i + 2], segs[i + 3]]);
+          }
+          else skipped['плотная штриховка'] = (skipped['плотная штриховка'] || 0) + 1;
+        }
         break;
       }
       case 'SOLID': case 'TRACE': {
@@ -341,18 +357,23 @@ export function flatten(db) {
   for (let pass = 0; pass < 2 && !xs.length; pass++) {
     const ok = i => pass === 1 || vis(i);
     for (let i = 0; i < SX.length; i++) if (SK[i] !== KIND.INSERT && ok(SL[i])) take(SX[i], SY[i]);
-    for (const g of G.values()) { if (!ok(g.layer)) continue; const st = Math.max(2, (Math.ceil(g.d.length / 40000) * 2)); for (let i = 0; i < g.d.length; i += st) take(g.d[i], g.d[i + 1]); }
+    for (const g of G.values()) { if (g.kind === 3 || !ok(g.layer)) continue; const st = Math.max(2, (Math.ceil(g.d.length / 40000) * 2)); for (let i = 0; i < g.d.length; i += st) take(g.d[i], g.d[i + 1]); }
     for (const t of texts) if (ok(t.l)) take(t.x, t.y);
   }
   const box = robustBox(xs, ys);
   const ox = Math.round((box[0] + box[2]) / 2), oy = Math.round((box[1] + box[3]) / 2);
 
   const groups = [];
-  for (const g of G.values()) {
+  for (const g of [...G.values(), ...PG]) {
     if (!g.d.length) continue;
     const f = new Float32Array(g.d.length);
-    for (let i = 0; i < g.d.length; i += 2) { f[i] = g.d[i] - ox; f[i + 1] = g.d[i + 1] - oy; }
-    groups.push({ layer: g.layer, rgb: g.rgb, kind: g.kind, d: f });
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < g.d.length; i += 2) {
+      const x = g.d[i] - ox, y = g.d[i + 1] - oy;
+      f[i] = x; f[i + 1] = y;
+      if (x === x) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    groups.push({ layer: g.layer, rgb: g.rgb, kind: g.kind, d: f, b: [x0, y0, x1, y1], sp: g.sp || 0 });
   }
   for (const t of texts) { t.x -= ox; t.y -= oy; }
   return {
@@ -360,6 +381,62 @@ export function flatten(db) {
     snaps: { x: Float64Array.from(SX), y: Float64Array.from(SY), z: Float64Array.from(SZ), k: Uint8Array.from(SK), l: Uint32Array.from(SL), r: Int32Array.from(SR), c: Int32Array.from(SC) },
     stats: { top: top.length, skipped, truncated }
   };
+}
+
+// Pattern lines of one hatch, clipped to its loops with the odd-parity rule.
+// Returns flat [x1,y1,x2,y2,...] in the hatch's own coordinates, or null when too dense to draw.
+function hatchLines(loops, defs, cap = 60000) {
+  const E = [];
+  for (const L of loops) { const n = L.length / 2; for (let i = 0; i < n; i++) { const j = (i + 1) % n; E.push(L[2 * i], L[2 * i + 1], L[2 * j], L[2 * j + 1]); } }
+  const out = [];
+  let spMin = Infinity;
+  for (const d of defs) {
+    const ux = Math.cos(d.angle || 0), uy = Math.sin(d.angle || 0), nx = -uy, ny = ux;
+    let ox = d.offset ? d.offset.x : 0, oy = d.offset ? d.offset.y : 0, sp = ox * nx + oy * ny;
+    if (!(Math.abs(sp) > 1e-9)) continue;
+    if (sp < 0) { ox = -ox; oy = -oy; sp = -sp; }
+    const bx = d.base ? d.base.x : 0, by = d.base ? d.base.y : 0, b0 = bx * nx + by * ny;
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < E.length; i += 2) { const q = E[i] * nx + E[i + 1] * ny; if (q < lo) lo = q; if (q > hi) hi = q; }
+    const k0 = Math.ceil((lo - b0) / sp), k1 = Math.floor((hi - b0) / sp), nk = k1 - k0 + 1;
+    if (nk <= 0) continue;
+    if (nk > 5000) return null;
+    spMin = Math.min(spMin, sp);
+    const bk = Array.from({ length: nk }, () => []);
+    for (let i = 0; i < E.length; i += 4) {
+      const ax = E[i], ay = E[i + 1], cx = E[i + 2], cy = E[i + 3], pa = ax * nx + ay * ny, pc = cx * nx + cy * ny;
+      if (pa === pc) continue;
+      const ka = Math.max(k0, Math.ceil((Math.min(pa, pc) - b0) / sp)), kb = Math.min(k1, Math.ceil((Math.max(pa, pc) - b0) / sp) - 1);
+      for (let k = ka; k <= kb; k++) { const f = (b0 + k * sp - pa) / (pc - pa); bk[k - k0].push((ax + f * (cx - ax)) * ux + (ay + f * (cy - ay)) * uy); }
+    }
+    const dl = d.dashLengths || [], per = dl.reduce((s, v) => s + Math.abs(v), 0), dot = sp * 0.04;
+    for (let k = k0; k <= k1; k++) {
+      const ts = bk[k - k0];
+      if (ts.length < 2) continue;
+      ts.sort((a, b) => a - b);
+      const c = b0 + k * sp, qx = nx * c, qy = ny * c, t00 = (bx + k * ox) * ux + (by + k * oy) * uy;
+      const seg = (a, b) => out.push(qx + ux * a, qy + uy * a, qx + ux * b, qy + uy * b);
+      for (let j = 0; j + 1 < ts.length; j += 2) {
+        const ta = ts[j], tb = ts[j + 1];
+        if (!(tb > ta)) continue;
+        if (!dl.length || !(per > 1e-12)) seg(ta, tb);
+        else {
+          if ((tb - ta) / per * dl.length > cap) return null;
+          let t = t00 + Math.floor((ta - t00) / per) * per;
+          while (t < tb) {
+            for (const len of dl) {
+              if (len > 0) { const a = Math.max(t, ta), b = Math.min(t + len, tb); if (b > a) seg(a, b); }
+              else if (len === 0 && t >= ta && t < tb) seg(t, Math.min(t + dot, tb));
+              t += Math.abs(len);
+              if (t >= tb) break;
+            }
+          }
+        }
+        if (out.length / 4 > cap) return null;
+      }
+    }
+  }
+  return out.length ? { segs: out, sp: spMin } : null;
 }
 
 function robustBox(xs, ys) {

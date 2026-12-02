@@ -212,12 +212,12 @@ function render() {
   const d = S.doc; if (!d) return;
   const on = d.layers.map(l => l.on), ox = d.origin[0], oy = d.origin[1];
   ctx.setTransform(dpr * S.s, 0, 0, -dpr * S.s, dpr * S.tx, dpr * S.ty);
-  ctx.globalAlpha = 0.16;
-  for (const g of d.groups) if (g.kind === 2 && on[g.layer]) { ctx.fillStyle = col(g.rgb); ctx.fill(g.path, 'evenodd'); }
-  ctx.globalAlpha = 1;
-  for (const g of d.groups) if (g.kind === 1 && on[g.layer]) { ctx.fillStyle = col(g.rgb); ctx.fill(g.path, 'evenodd'); }
+  const vx0 = -S.tx / S.s, vx1 = (W - S.tx) / S.s, vy0 = (S.ty - H) / S.s, vy1 = S.ty / S.s;
+  const vis = g => on[g.layer] && g.b[0] <= vx1 && g.b[2] >= vx0 && g.b[1] <= vy1 && g.b[3] >= vy0;
+  for (const g of d.groups) if (g.kind === 1 && vis(g)) { ctx.fillStyle = col(g.rgb); ctx.fill(g.path, 'evenodd'); }
   ctx.lineWidth = (dpr > 1.5 ? 0.8 : 1) / S.s; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  for (const g of d.groups) if (g.kind === 0 && on[g.layer]) { ctx.strokeStyle = col(g.rgb); ctx.stroke(g.path); }
+  const lite = S.gest && d.patPts > 150000;
+  for (const g of d.groups) if ((g.kind === 0 || (g.kind === 3 && !lite && g.sp * S.s >= 3)) && vis(g)) { ctx.strokeStyle = col(g.rgb); ctx.stroke(g.path); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // points
   const sn = d.snaps; let last = '';
@@ -555,7 +555,7 @@ function setDoc(out, name, sample) {
     for (let i = 0; i < d.length; i += 2) { const x = d[i], y = d[i + 1]; if (x !== x) { pen = false; continue; } if (pen) p.lineTo(x, y); else { p.moveTo(x, y); pen = true; } }
     g.path = p;
   }
-  S.doc = { ...out, name, sample };
+  S.doc = { ...out, name, sample, patPts: out.groups.reduce((n, g) => n + (g.kind === 3 ? g.d.length / 2 : 0), 0) };
   S.sel = S.ma = S.mb = S.hi = null; S.err = null;
   header(); showCard(); fit();
 }
@@ -568,7 +568,7 @@ function sampleDb() {
   const txt = (layer, s, x, y, h, ha = 0, va = 0, ci = 256) => add(layer, { type: 'TEXT', colorIndex: ci, text: s, startPoint: { x: E + x, y: N + y }, endPoint: { x: E + x, y: N + y }, textHeight: h, rotation: 0, xScale: 1, halign: ha, valign: va });
   const wall = [[0, 0], [30, 0], [30, 12], [18, 12], [18, 22], [0, 22]];
   add('Здание', { type: 'LWPOLYLINE', flag: 1, elevation: 0, vertices: V(wall) });
-  add('Здание', { type: 'HATCH', colorIndex: 8, solidFill: 0, boundaryPaths: [{ vertices: V(wall), hasBulge: false, isClosed: true }] });
+  add('Здание', { type: 'HATCH', colorIndex: 8, solidFill: 0, boundaryPaths: [{ vertices: V(wall), hasBulge: false, isClosed: true }], definitionLines: [{ angle: Math.PI / 4, base: { x: 0, y: 0 }, offset: { x: -0.85, y: 0.85 }, dashLengths: [] }] });
   add('Отмостка', { type: 'LWPOLYLINE', flag: 1, vertices: V([[-1, -1], [31, -1], [31, 13], [19, 13], [19, 23], [-1, 23]]) });
   [0, 6, 12, 18, 24, 30].forEach((x, i) => {
     add('Оси', { type: 'LINE', startPoint: { x: E + x, y: N - 5.5, z: 0 }, endPoint: { x: E + x, y: N + (x <= 18 ? 26 : 16), z: 0 } });
