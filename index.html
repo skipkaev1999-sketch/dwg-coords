@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Координаты с чертежа</title>
+<meta name="theme-color" content="#16191c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Координаты">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE  work tool for the field: calm, exact, nothing between the finger and the drawing
+   IDEA   the screen of a total-station controller: graphite housing, white drawing, one orange readout
+   PICTURE the drawing itself, full-bleed, with the snapped point marked and its coordinates large below
+   COLOUR graphite #16191c housing, white paper (night #111416), survey orange #ff5b14 for marks and the active tool
+   TYPE   IBM Plex Sans Condensed throughout, tabular figures for coordinates
+   LAYOUT toolbar on top, drawing fills the rest, readout card bottom-left (full width on a phone), panels slide in on the right or from the bottom */
+:root{--paper:#ffffff;--ink:#121518;--mut:#5a6169;--rule:#d7dade;--card:#ffffff;--soft:#f3f4f5;--house:#16191c;--house-ink:#f2f3f4;--house-mut:#a9b0b7;--acc:#ff5b14;--acc-ink:#b83a06;--font:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#111416;--ink:#e9ecef;--mut:#9aa3ab;--rule:#2d3338;--card:#1a1e22;--soft:#22272c;--house:#0b0d0f;--acc-ink:#ff8a4c;color-scheme:dark}}
+:root[data-theme=dark]{--paper:#111416;--ink:#e9ecef;--mut:#9aa3ab;--rule:#2d3338;--card:#1a1e22;--soft:#22272c;--house:#0b0d0f;--acc-ink:#ff8a4c;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--paper);color:var(--ink);font:16px/1.45 var(--font);overflow:hidden;-webkit-text-size-adjust:100%}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
+.bar{display:flex;align-items:center;gap:10px;background:var(--house);color:var(--house-ink);padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
+.open{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 12px;border:0;border-radius:10px;background:var(--acc);color:#16191c;font-weight:600;flex:none}
+.doc{flex:1;display:grid;line-height:1.2}
+.doc b{font-weight:600;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc small{color:var(--house-mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tools{display:flex;gap:4px;flex:none}
+.tool{display:inline-flex;align-items:center;gap:6px;min-width:44px;min-height:44px;padding:0 10px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--house-ink);justify-content:center}
+.tool:hover{background:#ffffff14}
+.tool[aria-pressed=true]{background:var(--acc);color:#16191c;font-weight:600}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#stage{position:relative;overflow:hidden;background:var(--paper)}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#stage.drop::after{content:"Отпустите файл";position:absolute;inset:12px;border:2px dashed var(--acc);border-radius:16px;display:grid;place-items:center;font-size:22px;font-weight:600;color:var(--acc-ink);background:color-mix(in srgb,var(--paper) 80%,transparent)}
+#card{position:absolute;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));width:min(460px,calc(100% - 24px));background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:12px 16px 14px;box-shadow:0 6px 18px #0000001a}
+.ch{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.ch b{font-size:17px;font-weight:600}
+.lay{display:inline-flex;align-items:center;gap:6px;color:var(--mut);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.sw{width:10px;height:10px;border-radius:2px;flex:none;border:1px solid #0000002a}
+.vals{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:2px 18px}
+.v{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:8px}
+.v span{font-weight:600;color:var(--acc-ink);font-size:16px;line-height:1.1}
+.v span small{display:block;font-weight:400;color:var(--mut);font-size:13px}
+.v b{font-size:clamp(22px,6vw,28px);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.01em}
+.big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.big b{font-size:clamp(30px,9vw,40px);font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1}
+.big span{color:var(--mut)}
+.sub{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:2px 16px;margin-top:6px;font-variant-numeric:tabular-nums}
+.sub div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--rule);padding:3px 0}
+.sub i{font-style:normal;color:var(--mut)}
+.sub em{font-style:normal;font-weight:600;white-space:nowrap}
+.near{margin:8px 0 0;color:var(--mut);font-size:15px}
+.near b{color:var(--ink);font-weight:600}
+.hint{margin:0;color:var(--mut)}
+.hint b{color:var(--ink)}
+.fine{margin:8px 0 0;font-size:13px;color:var(--mut)}
+.err{margin:0;color:var(--acc-ink)}
+.act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--rule);background:var(--soft);font-weight:500}
+.btn:hover{border-color:var(--mut)}
+.btn.ok{border-color:var(--acc);color:var(--acc-ink)}
+#panel{position:absolute;top:12px;right:max(12px,env(safe-area-inset-right));bottom:12px;width:min(360px,calc(100% - 24px));background:var(--card);border:1px solid var(--rule);border-radius:14px;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;box-shadow:0 6px 18px #0000001f;z-index:3}
+#panel[hidden]{display:none}
+.ph{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 0 16px}
+.ph h2{margin:0;font-size:20px;font-weight:600}
+.x{width:44px;height:44px;border:0;background:transparent;border-radius:10px;font-size:26px;line-height:1;color:var(--mut)}
+.pr{display:flex;gap:8px;padding:8px 16px 10px;flex-wrap:wrap}
+.pr input{flex:1 1 6em;min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--rule);border-radius:10px;background:var(--paper)}
+.list{overflow:auto;margin:0;padding:0 8px 8px;list-style:none;border-top:1px solid var(--rule)}
+.list li{border-bottom:1px solid var(--rule)}
+.list label,.list button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:6px 8px;background:transparent;border:0;text-align:left}
+.list input{width:20px;height:20px;accent-color:var(--acc);flex:none}
+.list span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list em{font-style:normal;color:var(--mut);font-size:14px;font-variant-numeric:tabular-nums}
+.list .empty{padding:14px 8px;color:var(--mut)}
+.pf{padding:8px 16px 12px;font-size:13px;color:var(--mut);border-top:1px solid var(--rule)}
+#load{position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--paper) 72%,transparent);z-index:4}
+#load[hidden]{display:none}
+.lc{width:min(360px,calc(100% - 32px));background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:16px}
+.lc p{margin:0 0 10px;font-weight:600;font-size:17px}
+.pbar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
+.pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.lc small{display:block;margin-top:8px;color:var(--mut);font-size:14px}
+@media (max-width:640px){.tool span,.open span{display:none}.open{padding:0 12px}.tools{gap:0}.tool{padding:0 8px}}
+@media (max-width:600px){
+#card{left:8px;right:8px;width:auto;bottom:max(8px,env(safe-area-inset-bottom));padding:10px 14px 12px}
+#panel{top:auto;left:0;right:0;bottom:0;width:auto;height:min(66%,560px);border-radius:16px 16px 0 0;border-bottom:0;padding-bottom:env(safe-area-inset-bottom)}
+}
+@media (prefers-reduced-motion:reduce){.pbar i{transition:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="bar">
+    <button class="open" id="open" aria-label="Открыть DWG или DXF"><svg class="i" viewBox="0 0 24 24"><path d="M3 6.5h6l2 2h10V19H3z"/></svg><span>Открыть</span></button>
+    <div class="doc"><b id="fname">Пример чертежа</b><small id="fmeta">Откройте свой DWG или DXF: файл читается здесь и никуда не отправляется</small></div>
+    <nav class="tools" aria-label="Инструменты">
+      <button class="tool" id="tMeasure" aria-pressed="false" aria-label="Линейка"><svg class="i" viewBox="0 0 24 24"><path d="M3 16.5 16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></svg><span>Линейка</span></button>
+      <button class="tool" id="tLayers" aria-label="Слои"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12.5 12 17.5l9.5-5"/><path d="M2.5 16.5 12 21.5l9.5-5"/></svg><span>Слои</span></button>
+      <button class="tool" id="tFind" aria-label="Найти подпись"><svg class="i" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Найти</span></button>
+      <button class="tool" id="tFit" aria-label="Показать весь чертёж"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Всё</span></button>
+    </nav>
+  </header>
+  <main id="stage">
+    <canvas id="cv" aria-label="Чертёж"></canvas>
+    <section id="card" aria-live="polite"><p class="hint">Загружаю пример…</p></section>
+    <aside id="panel" hidden></aside>
+    <div id="load" hidden><div class="lc"><p id="lmsg">Открываю файл</p><div class="pbar"><i id="lbar"></i></div><small id="lsub"></small></div></div>
+  </main>
+  <input type="file" id="file" hidden>
+</div>
+<script type="module">
+import { flatten, KIND, INK } from './geom.js';
+{
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), card = $('card'), panel = $('panel');
+const FONT = '"IBM Plex Sans Condensed","Arial Narrow",sans-serif';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const S = { doc: null, s: 1, tx: 0, ty: 0, mode: 'id', axes: 'cad', sel: null, ma: null, mb: null, hi: null, gest: false, anim: 0, panel: null, wasm: null, busy: null, err: null };
+try { S.axes = localStorage.getItem('dwgc.axes') === 'geo' ? 'geo' : 'cad'; } catch (e) { }
+let W = 0, H = 0, dpr = 1, rq = 0;
+
+// ---------- colours ----------
+let T = {};
+const cache = new Map();
+const readTheme = () => {
+  const cs = getComputedStyle(document.documentElement), g = n => cs.getPropertyValue(n).trim();
+  const bg = g('--paper');
+  T = { bg, ink: g('--ink'), acc: g('--acc'), accInk: g('--acc-ink'), card: g('--card'), dark: lum(bg) < 0.4 };
+  cache.clear(); req();
+};
+function lum(c) { const m = c.match(/^#?([0-9a-f]{6})$/i); if (!m) return 1; const n = parseInt(m[1], 16); return (0.2126 * (n >> 16 & 255) + 0.7152 * (n >> 8 & 255) + 0.0722 * (n & 255)) / 255; }
+const col = rgb => {
+  let c = cache.get(rgb);
+  if (c) return c;
+  if (rgb === INK) c = T.ink;
+  else {
+    let r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
+    const L = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    if (!T.dark && L > 0.55) { const f = 0.55 / L; r *= f; g *= f; b *= f; }
+    else if (T.dark && L < 0.22) { r += (255 - r) * 0.45; g += (255 - g) * 0.45; b += (255 - b) * 0.45; }
+    c = `rgb(${r | 0},${g | 0},${b | 0})`;
+  }
+  cache.set(rgb, c);
+  return c;
+};
+new MutationObserver(readTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readTheme);
+
+// ---------- formatting ----------
+const f3 = v => Number.isFinite(v) ? v.toFixed(3) : '—';
+const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return (m > 10 && m < 20) ? c : k === 1 ? a : (k > 1 && k < 5) ? b : c; };
+const num = n => n.toLocaleString('ru-RU');
+const VER = { AC1015: 'DWG 2000', AC1018: 'DWG 2004', AC1021: 'DWG 2007', AC1024: 'DWG 2010', AC1027: 'DWG 2013', AC1032: 'DWG 2018' };
+const KIND_NAME = ['Место касания', 'Точка', 'Вершина', 'Вставка блока', 'Центр'];
+const dms = a => { a = ((a % 360) + 360) % 360; let d = Math.floor(a), mf = (a - d) * 60, m = Math.floor(mf), s = Math.round((mf - m) * 60); if (s === 60) { s = 0; m++; } if (m === 60) { m = 0; d = (d + 1) % 360; } return `${d}°${String(m).padStart(2, '0')}′${String(s).padStart(2, '0')}″`; };
+const axes = p => S.axes === 'geo' ? [p.y, p.x] : [p.x, p.y];
+const axLab = () => S.axes === 'geo' ? [['X', 'север'], ['Y', 'восток']] : [['X', ''], ['Y', '']];
+
+// ---------- view ----------
+const req = () => { if (!rq) rq = requestAnimationFrame(render); };
+function resize() {
+  const r = stage.getBoundingClientRect(), nd = Math.min(3, window.devicePixelRatio || 1);
+  if (W && H) { S.tx += (r.width - W) / 2; S.ty += (r.height - H) / 2; }
+  W = r.width; H = r.height; dpr = nd;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  if (S.needFit) fit();
+  req();
+}
+new ResizeObserver(resize).observe(stage);
+const cardCover = () => card.offsetHeight + 12;
+function fit(box) {
+  const d = S.doc; if (!d) return;
+  if (W < 50 || H < 50) { S.needFit = true; return; }
+  S.needFit = false;
+  box = box || d.box;
+  const pad = 24, bot = cardCover();
+  const w = Math.max(40, W - 2 * pad), h = Math.max(40, H - 2 * pad - bot);
+  const mx = (box[2] - box[0]) * 0.04, my = (box[3] - box[1]) * 0.04;
+  box = [box[0] - mx, box[1] - my, box[2] + mx, box[3] + my];
+  const bw = Math.max(box[2] - box[0], 1e-6), bh = Math.max(box[3] - box[1], 1e-6);
+  S.s = Math.min(w / bw, h / bh);
+  S.tx = pad + w / 2 - (box[0] + box[2]) / 2 * S.s;
+  S.ty = pad + h / 2 + (box[1] + box[3]) / 2 * S.s;
+  req();
+}
+const scr = p => [(p.x - S.doc.origin[0]) * S.s + S.tx, -(p.y - S.doc.origin[1]) * S.s + S.ty];
+function zoomAt(x, y, k) {
+  const ns = Math.min(1e7, Math.max(1e-7, S.s * k)); k = ns / S.s;
+  S.tx = x - (x - S.tx) * k; S.ty = y - (y - S.ty) * k; S.s = ns;
+}
+
+// ---------- drawing ----------
+const AL = ['left', 'center', 'right'];
+function render() {
+  rq = 0;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = T.bg; ctx.fillRect(0, 0, W, H);
+  const d = S.doc; if (!d) return;
+  const on = d.layers.map(l => l.on), ox = d.origin[0], oy = d.origin[1];
+  ctx.setTransform(dpr * S.s, 0, 0, -dpr * S.s, dpr * S.tx, dpr * S.ty);
+  ctx.globalAlpha = 0.16;
+  for (const g of d.groups) if (g.kind === 2 && on[g.layer]) { ctx.fillStyle = col(g.rgb); ctx.fill(g.path, 'evenodd'); }
+  ctx.globalAlpha = 1;
+  for (const g of d.groups) if (g.kind === 1 && on[g.layer]) { ctx.fillStyle = col(g.rgb); ctx.fill(g.path, 'evenodd'); }
+  ctx.lineWidth = (dpr > 1.5 ? 0.8 : 1) / S.s; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  for (const g of d.groups) if (g.kind === 0 && on[g.layer]) { ctx.strokeStyle = col(g.rgb); ctx.stroke(g.path); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // points
+  const sn = d.snaps; let last = '';
+  const ps = Math.max(2, Math.min(5, S.s * 0.15));
+  for (let i = 0; i < sn.k.length; i++) {
+    if (sn.k[i] !== KIND.POINT || !on[sn.l[i]]) continue;
+    const X = (sn.x[i] - ox) * S.s + S.tx, Y = -(sn.y[i] - oy) * S.s + S.ty;
+    if (X < -6 || Y < -6 || X > W + 6 || Y > H + 6) continue;
+    const c = col(sn.c[i]); if (c !== last) { ctx.fillStyle = c; last = c; }
+    ctx.fillRect(X - ps / 2, Y - ps / 2, ps, ps);
+  }
+  // texts
+  if (!(S.gest && d.texts.length > 2500)) {
+    let lf = '', lc = '';
+    for (const t of d.texts) {
+      if (!on[t.l]) continue;
+      const px = t.h * S.s; if (px < 3) continue;
+      const X = t.x * S.s + S.tx, Y = -t.y * S.s + S.ty, ext = px * (t.s.length + 2) * t.w;
+      if (X < -ext || X > W + ext || Y < -ext || Y > H + ext) continue;
+      const fs = Math.round(px / 0.7 * 2) / 2, f = fs + 'px ' + FONT;
+      if (f !== lf) { ctx.font = f; lf = f; }
+      const c = col(t.c); if (c !== lc) { ctx.fillStyle = c; lc = c; }
+      ctx.textAlign = AL[t.ha] || 'left';
+      const co = Math.cos(t.r), si = Math.sin(t.r);
+      ctx.setTransform(dpr * co * t.w, -dpr * si * t.w, dpr * si, dpr * co, dpr * X, dpr * Y);
+      if (t.s.indexOf('\n') < 0) ctx.fillText(t.s, 0, t.va === 3 ? px : t.va === 2 ? px / 2 : 0);
+      else {
+        const ls = t.s.split('\n'), lh = px * 1.667 * t.ls, n = ls.length;
+        const y0 = t.va === 3 ? px : t.va === 2 ? px / 2 - (n - 1) * lh / 2 : -(n - 1) * lh;
+        for (let i = 0; i < n; i++) ctx.fillText(ls[i], 0, y0 + i * lh);
+      }
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  overlay();
+}
+function mark(p, label, big) {
+  const [X, Y] = scr(p);
+  let r = big ? 11 : 9, k = 1;
+  if (S.anim && !reduce) { k = Math.min(1, (performance.now() - S.anim) / 220); r += 22 * (1 - k) ** 2; }
+  ctx.lineWidth = 2.5; ctx.strokeStyle = T.acc;
+  ctx.beginPath(); ctx.arc(X, Y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(X - r - 7, Y); ctx.lineTo(X - r + 3, Y); ctx.moveTo(X + r - 3, Y); ctx.lineTo(X + r + 7, Y); ctx.moveTo(X, Y - r - 7); ctx.lineTo(X, Y - r + 3); ctx.moveTo(X, Y + r - 3); ctx.lineTo(X, Y + r + 7); ctx.stroke();
+  if (label) pill(label, X + r + 6, Y - r - 6);
+  return k;
+}
+function pill(s, x, y) {
+  ctx.font = '600 14px ' + FONT;
+  const w = ctx.measureText(s).width + 12;
+  x = Math.min(Math.max(4, x), W - w - 4); y = Math.min(Math.max(14, y), H - 14);
+  ctx.fillStyle = T.acc; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y - 12, w, 24, 6) : ctx.rect(x, y - 12, w, 24); ctx.fill();
+  ctx.fillStyle = '#16191c'; ctx.textAlign = 'left'; ctx.fillText(s, x + 6, y + 5);
+}
+function overlay() {
+  let k = 1;
+  if (S.hi) { const [X, Y] = scr(S.hi); ctx.lineWidth = 2; ctx.strokeStyle = T.acc; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(X, Y, 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+  if (S.mode === 'measure') {
+    if (S.ma && S.mb) {
+      const [x1, y1] = scr(S.ma), [x2, y2] = scr(S.mb);
+      ctx.lineWidth = 2; ctx.strokeStyle = T.acc; ctx.setLineDash([8, 5]);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
+      k = Math.min(mark(S.ma, '1'), mark(S.mb, '2'));
+      pill(f3(Math.hypot(S.mb.x - S.ma.x, S.mb.y - S.ma.y)), (x1 + x2) / 2 + 8, (y1 + y2) / 2);
+    } else if (S.ma) k = mark(S.ma, '1');
+  } else if (S.sel) k = mark(S.sel, null, true);
+  if (k < 1) req(); else S.anim = 0;
+}
+
+// ---------- picking ----------
+const BONUS = [0, 8, 0, 6, 2];
+function pick(x, y) {
+  const d = S.doc, sn = d.snaps, ox = d.origin[0], oy = d.origin[1], R = 26, on = d.layers.map(l => l.on);
+  let best = -1, bs = Infinity;
+  for (let i = 0; i < sn.k.length; i++) {
+    if (!on[sn.l[i]]) continue;
+    const X = (sn.x[i] - ox) * S.s + S.tx; if (Math.abs(X - x) > R) continue;
+    const Y = -(sn.y[i] - oy) * S.s + S.ty; if (Math.abs(Y - y) > R) continue;
+    const dd = Math.hypot(X - x, Y - y); if (dd > R) continue;
+    const sc = dd - BONUS[sn.k[i]]; if (sc < bs) { bs = sc; best = i; }
+  }
+  if (best >= 0) return { x: sn.x[best], y: sn.y[best], z: sn.z[best], k: sn.k[best], l: sn.l[best], r: sn.r[best] };
+  return { x: (x - S.tx) / S.s + ox, y: (S.ty - y) / S.s + oy, z: NaN, k: 0, l: -1, r: -1 };
+}
+function nearLabels(p) {
+  const d = S.doc, ox = d.origin[0], oy = d.origin[1], out = [];
+  for (const t of d.texts) {
+    if (!t.q || !d.layers[t.l].on || t.s.length > 24) continue;
+    const dist = Math.hypot(t.x + ox - p.x, t.y + oy - p.y);
+    if (dist < t.h * 4) out.push([dist, t.s]);
+  }
+  out.sort((a, b) => a[0] - b[0]);
+  return [...new Set(out.map(o => o[1]))].slice(0, 3);
+}
+function onTap(x, y) {
+  if (!S.doc) return;
+  const h = pick(x, y);
+  if (S.mode === 'measure') { if (!S.ma || S.mb) { S.ma = h; S.mb = null; } else S.mb = h; }
+  else S.sel = h;
+  S.hi = null; S.anim = performance.now(); showCard(); req();
+}
+
+// ---------- readout card ----------
+function vals(p) {
+  const [a, b] = axes(p), [la, lb] = axLab(), approx = p.k === 0 ? '≈ ' : '';
+  let h = `<div class="vals"><div class="v"><span>${la[0]}<small>${la[1]}</small></span><b>${approx}${f3(a)}</b></div><div class="v"><span>${lb[0]}<small>${lb[1]}</small></span><b>${approx}${f3(b)}</b></div>`;
+  if (Number.isFinite(p.z) && (p.k === KIND.POINT || p.z !== 0)) h += `<div class="v"><span>Z<small>${S.axes === 'geo' ? 'высота' : ''}</small></span><b>${f3(p.z)}</b></div>`;
+  return h + '</div>';
+}
+function layerTag(p) {
+  if (p.l < 0) return '<span class="lay">без привязки, точность зависит от масштаба</span>';
+  const L = S.doc.layers[p.l];
+  return `<span class="lay"><i class="sw" style="background:${col(L.rgb)}"></i>${esc(L.name)}</span>`;
+}
+const axBtn = () => `<button class="btn" data-act="axes" title="Переключить порядок осей">Оси: ${S.axes === 'geo' ? 'геодезия' : 'AutoCAD'}</button>`;
+function measureNums() {
+  const a = S.ma, b = S.mb, dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy);
+  const hasZ = Number.isFinite(a.z) && Number.isFinite(b.z) && (a.k === KIND.POINT || b.k === KIND.POINT || a.z || b.z);
+  const dz = hasZ ? b.z - a.z : NaN;
+  return { dx, dy, dist, dz, dir: Math.atan2(dx, dy) * 180 / Math.PI, slope: hasZ && dist > 0 ? dz / dist * 1000 : NaN, slant: hasZ ? Math.hypot(dist, dz) : NaN };
+}
+function showCard() {
+  const d = S.doc;
+  let h = '';
+  if (S.busy) h = `<p class="hint">Открываю <b>${esc(S.busy)}</b>…</p>`;
+  else if (S.err) h = `<p class="err">${esc(S.err)}</p><div class="act"><button class="btn" data-act="open">Выбрать другой файл</button></div>`;
+  else if (!d) h = '<p class="hint">Загружаю…</p>';
+  else if (S.mode === 'measure') {
+    if (!S.ma) h = '<div class="ch"><b>Линейка</b></div><p class="hint">Коснитесь первой точки, затем второй. Привязка к точкам, вершинам и блокам.</p>';
+    else if (!S.mb) h = `<div class="ch"><b>Линейка</b><span class="lay">точка 1 выбрана, коснитесь второй</span></div>${vals(S.ma)}`;
+    else {
+      const m = measureNums(), [ex, ey] = S.axes === 'geo' ? [m.dy, m.dx] : [m.dx, m.dy], [la, lb] = axLab();
+      h = `<div class="big"><b>${f3(m.dist)}</b><span>горизонтальное расстояние</span></div><div class="sub">
+        <div><i>Δ${la[0]}</i><em>${f3(ex)}</em></div><div><i>Δ${lb[0]}</i><em>${f3(ey)}</em></div>
+        <div><i>Дир. угол</i><em>${dms(m.dir)}</em></div>
+        ${Number.isFinite(m.dz) ? `<div><i>ΔH</i><em>${f3(m.dz)}</em></div><div><i>Уклон</i><em>${m.slope.toFixed(1)}‰</em></div><div><i>Наклонное</i><em>${f3(m.slant)}</em></div>` : ''}
+      </div><div class="act"><button class="btn" data-act="copy">Копировать</button>${axBtn()}<button class="btn" data-act="clear">Сбросить</button></div>`;
+    }
+  } else if (S.sel) {
+    const p = S.sel;
+    let extra = '';
+    if (p.k === KIND.INSERT && p.r >= 0) {
+      const R = d.refs[p.r];
+      extra = `<p class="near">Блок <b>${esc(R.name)}</b>${R.at.map(a => ` · ${esc(a[0])}: <b>${esc(a[1])}</b>`).join('')}</p>`;
+    }
+    if (p.k === KIND.POINT || p.k === KIND.INSERT) {
+      const nl = nearLabels(p);
+      if (nl.length) extra += `<p class="near">Подписи рядом: ${nl.map(s => `<b>${esc(s)}</b>`).join(', ')}</p>`;
+    }
+    h = `<div class="ch"><b>${KIND_NAME[p.k]}</b>${layerTag(p)}</div>${vals(p)}${extra}<div class="act"><button class="btn" data-act="copy">Копировать</button>${axBtn()}</div>`;
+  } else h = `<p class="hint"><b>Коснитесь точки на чертеже</b>, и здесь появятся её координаты. Две точки с линейкой дают расстояние и дирекционный угол.</p><p class="fine">DWG читает LibreDWG (libredwg-web 0.9.7, GPL-3.0) прямо на устройстве.</p>`;
+  card.innerHTML = h;
+}
+async function copy(btn) {
+  let s = '';
+  const line = p => { const [a, b] = axes(p), [la, lb] = axLab(); return `${la[0]} ${f3(a)}  ${lb[0]} ${f3(b)}` + (Number.isFinite(p.z) && (p.k === KIND.POINT || p.z) ? `  Z ${f3(p.z)}` : ''); };
+  if (S.mode === 'measure' && S.ma && S.mb) { const m = measureNums(); s = `1: ${line(S.ma)}\n2: ${line(S.mb)}\nРасстояние ${f3(m.dist)}, дир. угол ${dms(m.dir)}` + (Number.isFinite(m.dz) ? `, ΔH ${f3(m.dz)}` : ''); }
+  else if (S.sel) s = line(S.sel);
+  try { await navigator.clipboard.writeText(s); btn.textContent = 'Скопировано'; btn.classList.add('ok'); }
+  catch (e) { btn.textContent = 'Не удалось скопировать'; }
+  setTimeout(() => { if (btn.isConnected) { btn.textContent = 'Копировать'; btn.classList.remove('ok'); } }, 1600);
+}
+card.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'copy') copy(b);
+  else if (a === 'axes') { S.axes = S.axes === 'geo' ? 'cad' : 'geo'; try { localStorage.setItem('dwgc.axes', S.axes); } catch (er) { } showCard(); }
+  else if (a === 'clear') { S.ma = S.mb = null; showCard(); req(); }
+  else if (a === 'open') $('file').click();
+});
+
+// ---------- panels ----------
+function openPanel(kind) {
+  if (S.panel === kind) { closePanel(); return; }
+  S.panel = kind; panel.hidden = false;
+  if (kind === 'layers') {
+    panel.innerHTML = `<div class="ph"><h2>Слои</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>
+      <div class="pr"><input id="lf" type="search" placeholder="Фильтр по имени" aria-label="Фильтр слоёв"><button class="btn" data-act="all">Все</button><button class="btn" data-act="none">Скрыть все</button></div>
+      <ul class="list" id="ll"></ul><div class="pf">Скрытые слои не рисуются и не участвуют в привязке.</div>`;
+    fillLayers();
+    $('lf').addEventListener('input', fillLayers);
+  } else {
+    panel.innerHTML = `<div class="ph"><h2>Найти подпись</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>
+      <div class="pr"><input id="q" type="search" placeholder="Номер точки или текст" aria-label="Текст для поиска" autocomplete="off"></div>
+      <ul class="list" id="res"></ul><div class="pf">Ищет по текстам, многострочным текстам и атрибутам блоков.</div>`;
+    $('q').addEventListener('input', fillSearch);
+    fillSearch();
+    if (W > 600) $('q').focus();
+  }
+  $('tLayers').setAttribute('aria-expanded', kind === 'layers'); $('tFind').setAttribute('aria-expanded', kind === 'find');
+}
+function closePanel() { S.panel = null; panel.hidden = true; panel.innerHTML = ''; $('tLayers').setAttribute('aria-expanded', false); $('tFind').setAttribute('aria-expanded', false); }
+function fillLayers() {
+  const d = S.doc, q = ($('lf')?.value || '').trim().toLowerCase();
+  if (!d) return;
+  const rows = d.layers.map((L, i) => [L, i]).filter(([L]) => (L.n > 0 || L.on) && L.name.toLowerCase().includes(q));
+  $('ll').innerHTML = rows.length ? rows.map(([L, i]) => `<li><label><input type="checkbox" data-i="${i}"${L.on ? ' checked' : ''}><i class="sw" style="background:${col(L.rgb)}"></i><span>${esc(L.name)}</span><em>${num(L.n)}</em></label></li>`).join('') : '<li class="empty">Нет слоёв с таким именем</li>';
+}
+function fillSearch() {
+  const d = S.doc, q = ($('q')?.value || '').trim().toLowerCase();
+  if (!d) return;
+  if (!q) { const n = d.texts.filter(t => t.q).length; $('res').innerHTML = `<li class="empty">${num(n)} ${plural(n, 'подпись', 'подписи', 'подписей')} в чертеже</li>`; return; }
+  const hits = [];
+  d.texts.forEach((t, i) => { if (!t.q) return; const s = t.s.toLowerCase(); const at = s.indexOf(q); if (at >= 0) hits.push([s === q ? 0 : at === 0 ? 1 : 2, s.length, i]); });
+  hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  $('res').innerHTML = hits.length ? hits.slice(0, 80).map(([, , i]) => { const t = d.texts[i]; return `<li><button data-t="${i}"><span>${esc(t.s.replace(/\n/g, ' '))}</span><em>${esc(d.layers[t.l].name)}</em></button></li>`; }).join('') + (hits.length > 80 ? `<li class="empty">и ещё ${num(hits.length - 80)}</li>` : '') : '<li class="empty">Ничего не найдено</li>';
+}
+panel.addEventListener('click', e => {
+  const b = e.target.closest('[data-act],[data-t]'); if (!b) return;
+  const d = S.doc;
+  if (b.dataset.act === 'close') closePanel();
+  else if (b.dataset.act === 'all' || b.dataset.act === 'none') { for (const L of d.layers) L.on = b.dataset.act === 'all'; fillLayers(); req(); }
+  else if (b.dataset.t != null) {
+    const t = d.texts[+b.dataset.t];
+    S.s = Math.max(S.s, 26 / t.h);
+    S.tx = W / 2 - t.x * S.s; S.ty = (H - cardCover()) / 2 + t.y * S.s;
+    S.hi = { x: t.x + d.origin[0], y: t.y + d.origin[1] };
+    if (W <= 600) closePanel();
+    req();
+  }
+});
+panel.addEventListener('change', e => { const i = e.target.dataset.i; if (i != null) { S.doc.layers[+i].on = e.target.checked; req(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && S.panel) closePanel(); });
+
+// ---------- toolbar ----------
+$('open').addEventListener('click', () => $('file').click());
+$('tFit').addEventListener('click', () => { S.hi = null; fit(); });
+$('tLayers').addEventListener('click', () => openPanel('layers'));
+$('tFind').addEventListener('click', () => openPanel('find'));
+$('tMeasure').addEventListener('click', () => {
+  S.mode = S.mode === 'measure' ? 'id' : 'measure';
+  $('tMeasure').setAttribute('aria-pressed', S.mode === 'measure');
+  if (S.mode === 'measure' && S.sel && S.sel.k) { S.ma = S.sel; S.mb = null; }
+  showCard(); req();
+});
+function header() {
+  const d = S.doc; if (!d) return;
+  $('fname').textContent = d.name;
+  if (d.sample) { $('fmeta').textContent = 'Пример. Откройте свой DWG или DXF: файл читается здесь и никуда не отправляется'; return; }
+  const np = d.snaps.k.reduce((s, k) => s + (k === KIND.POINT), 0), nl = d.layers.filter(l => l.n > 0).length;
+  $('fmeta').textContent = [VER[d.version] || 'DXF', np ? `${num(np)} ${plural(np, 'точка', 'точки', 'точек')}` : '', `${nl} ${plural(nl, 'слой', 'слоя', 'слоёв')}`, d.stats.truncated ? 'показана часть геометрии' : ''].filter(Boolean).join(' · ');
+}
+
+// ---------- gestures ----------
+const P = new Map(); let tap = null, gt = 0;
+const pos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const gesture = () => { S.gest = true; req(); clearTimeout(gt); gt = setTimeout(() => { S.gest = false; req(); }, 140); };
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  const q = pos(e); P.set(e.pointerId, q);
+  if (P.size === 1) tap = { x: q.x, y: q.y, t: performance.now(), ok: true, panning: false };
+  else if (tap) tap.ok = false;
+});
+cv.addEventListener('pointermove', e => {
+  const p = P.get(e.pointerId); if (!p) return;
+  const q = pos(e);
+  if (P.size === 1) {
+    if (tap && !tap.panning) {
+      if (Math.hypot(q.x - tap.x, q.y - tap.y) < 8) return;
+      tap.ok = false; tap.panning = true; S.tx += q.x - tap.x; S.ty += q.y - tap.y;
+    } else { S.tx += q.x - p.x; S.ty += q.y - p.y; }
+    p.x = q.x; p.y = q.y; gesture();
+  } else if (P.size === 2) {
+    const [a, b] = [...P.values()];
+    const c0x = (a.x + b.x) / 2, c0y = (a.y + b.y) / 2, d0 = Math.hypot(a.x - b.x, a.y - b.y);
+    p.x = q.x; p.y = q.y;
+    const c1x = (a.x + b.x) / 2, c1y = (a.y + b.y) / 2, d1 = Math.hypot(a.x - b.x, a.y - b.y);
+    zoomAt(c0x, c0y, d0 > 0 ? d1 / d0 : 1); S.tx += c1x - c0x; S.ty += c1y - c0y; gesture();
+  }
+});
+const up = e => {
+  if (!P.has(e.pointerId)) return;
+  P.delete(e.pointerId);
+  if (P.size === 0) { if (tap && tap.ok && e.type === 'pointerup' && performance.now() - tap.t < 600) onTap(tap.x, tap.y); tap = null; }
+  else if (tap) tap.panning = true;
+  for (const v of P.values()) { if (tap) { tap.x = v.x; tap.y = v.y; } }
+};
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { e.preventDefault(); const q = pos(e); zoomAt(q.x, q.y, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016))); gesture(); }, { passive: false });
+cv.addEventListener('dblclick', e => { const q = pos(e); zoomAt(q.x, q.y, 2); req(); });
+
+// ---------- reading files ----------
+let send = null, inlineMod = null, last = null;
+function onMsg(m) {
+  if (m.t === 'progress') {
+    if (m.stage === 'wasm') S.wasm = { got: m.got, total: m.total };
+    if (S.busy) loadUi(m);
+  } else if (m.t === 'ready') S.wasm = { ready: true };
+  else if (m.t === 'done' && m.id === S.reqId) { $('load').hidden = true; const name = S.busy; S.busy = null; setDoc(m.out, name, false); }
+  else if (m.t === 'error' && (m.id === S.reqId || m.id == null)) {
+    if (!S.busy) return;
+    $('load').hidden = true;
+    S.err = `Не удалось открыть «${S.busy}»: ${m.msg}. Если чертёж из Civil 3D или очень старый, сохраните его в AutoCAD как DWG 2018 или DXF и откройте снова.`;
+    S.busy = null; showCard();
+  }
+}
+function loadUi(m) {
+  $('load').hidden = false;
+  const bar = $('lbar'), msg = $('lmsg'), sub = $('lsub');
+  if (m.stage === 'wasm') { msg.textContent = 'Загружаю модуль чтения DWG'; bar.style.width = (100 * m.got / m.total).toFixed(0) + '%'; sub.textContent = `${(m.got / 1048576).toFixed(1)} из ${(m.total / 1048576).toFixed(1)} МБ, только при первом открытии`; }
+  else if (m.stage === 'parse') { msg.textContent = 'Разбираю чертёж'; bar.style.width = '70%'; sub.textContent = 'Большие файлы читаются несколько секунд'; }
+  else if (m.stage === 'convert') { msg.textContent = 'Собираю объекты'; bar.style.width = '85%'; }
+  else if (m.stage === 'geom') { msg.textContent = 'Готовлю отрисовку'; bar.style.width = '95%'; }
+  else if (m.stage === 'read') { msg.textContent = 'Читаю файл'; bar.style.width = '5%'; sub.textContent = ''; }
+}
+function useInline() {
+  send = m => { (inlineMod ||= import('./worker.js')).then(mod => mod.handle(m, onMsg)).catch(err => onMsg({ t: 'error', id: m.id, msg: String(err && err.message || err) })); };
+  if (last) send(last);
+}
+function startWorker() {
+  try {
+    const w = new Worker('worker.js', { type: 'module' });
+    let alive = false;
+    w.onmessage = e => { alive = true; onMsg(e.data); };
+    w.onerror = ev => { if (ev.preventDefault) ev.preventDefault(); w.terminate(); if (!alive) useInline(); else onMsg({ t: 'error', id: S.reqId, msg: 'обработчик остановился' }); };
+    send = m => { last = m; w.postMessage(m); };
+  } catch (e) { useInline(); }
+}
+async function openFile(file) {
+  if (!file) return;
+  closePanel(); S.err = null; S.busy = file.name; S.reqId = (S.reqId || 0) + 1;
+  showCard(); loadUi({ stage: S.wasm && S.wasm.ready ? 'read' : 'wasm', got: S.wasm?.got || 0, total: S.wasm?.total || 7879352 });
+  try {
+    const buf = await file.arrayBuffer();
+    send({ t: 'open', id: S.reqId, buf, name: file.name });
+  } catch (e) { onMsg({ t: 'error', id: S.reqId, msg: 'файл не прочитался с устройства' }); }
+}
+$('file').addEventListener('change', e => { openFile(e.target.files[0]); e.target.value = ''; });
+stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('drop'); });
+stage.addEventListener('dragleave', () => stage.classList.remove('drop'));
+stage.addEventListener('drop', e => { e.preventDefault(); stage.classList.remove('drop'); openFile(e.dataTransfer.files[0]); });
+
+function setDoc(out, name, sample) {
+  for (const g of out.groups) {
+    const p = new Path2D(), d = g.d; let pen = false;
+    for (let i = 0; i < d.length; i += 2) { const x = d[i], y = d[i + 1]; if (x !== x) { pen = false; continue; } if (pen) p.lineTo(x, y); else { p.moveTo(x, y); pen = true; } }
+    g.path = p;
+  }
+  S.doc = { ...out, name, sample };
+  S.sel = S.ma = S.mb = S.hi = null; S.err = null;
+  header(); showCard(); fit();
+}
+
+// ---------- sample drawing (built in code, no real data) ----------
+function sampleDb() {
+  const E = 2195400, N = 470200, ents = [];
+  const add = (layer, o) => ents.push({ ownerBlockRecordSoftId: 'MS', colorIndex: 256, isVisible: true, layer, ...o });
+  const V = pts => pts.map(([x, y, b]) => ({ x: E + x, y: N + y, bulge: b || 0 }));
+  const txt = (layer, s, x, y, h, ha = 0, va = 0, ci = 256) => add(layer, { type: 'TEXT', colorIndex: ci, text: s, startPoint: { x: E + x, y: N + y }, endPoint: { x: E + x, y: N + y }, textHeight: h, rotation: 0, xScale: 1, halign: ha, valign: va });
+  const wall = [[0, 0], [30, 0], [30, 12], [18, 12], [18, 22], [0, 22]];
+  add('Здание', { type: 'LWPOLYLINE', flag: 1, elevation: 0, vertices: V(wall) });
+  add('Здание', { type: 'HATCH', colorIndex: 8, solidFill: 0, boundaryPaths: [{ vertices: V(wall), hasBulge: false, isClosed: true }] });
+  add('Отмостка', { type: 'LWPOLYLINE', flag: 1, vertices: V([[-1, -1], [31, -1], [31, 13], [19, 13], [19, 23], [-1, 23]]) });
+  [0, 6, 12, 18, 24, 30].forEach((x, i) => {
+    add('Оси', { type: 'LINE', startPoint: { x: E + x, y: N - 5.5, z: 0 }, endPoint: { x: E + x, y: N + (x <= 18 ? 26 : 16), z: 0 } });
+    add('Оси', { type: 'CIRCLE', center: { x: E + x, y: N - 6.7, z: 0 }, radius: 1.2 });
+    txt('Оси', String(i + 1), x, -6.7, 1.1, 1, 2);
+  });
+  [[0, 'А', 35], [12, 'Б', 35], [22, 'В', 23]].forEach(([y, s, l]) => {
+    add('Оси', { type: 'LINE', startPoint: { x: E - 5.5, y: N + y, z: 0 }, endPoint: { x: E + l, y: N + y, z: 0 } });
+    add('Оси', { type: 'CIRCLE', center: { x: E - 6.7, y: N + y, z: 0 }, radius: 1.2 });
+    txt('Оси', s, -6.7, y, 1.1, 1, 2);
+  });
+  const shots = [[0.012, -0.008, 154.312], [29.991, 0.014, 154.287], [30.006, 11.989, 154.301], [18.013, 12.007, 154.296], [17.992, 22.011, 154.334], [0.009, 21.994, 154.341],
+    [10.004, -0.011, 154.305], [20.009, 0.006, 154.298], [30.011, 6.002, 154.290], [-0.006, 11.003, 154.327], [8.998, 22.004, 154.338], [24.003, 12.012, 154.299]];
+  shots.forEach(([x, y, z], i) => {
+    add('Съёмка', { type: 'POINT', position: { x: E + x, y: N + y, z } });
+    txt('Подписи', String(i + 1), x + 0.35, y + 0.35, 0.55);
+    txt('Подписи', z.toFixed(2), x + 0.35, y - 0.95, 0.45, 0, 0, 8);
+  });
+  [[-9, 154.0, 0.06], [-14, 153.5, -0.05], [-19, 153.0, 0.04]].forEach(([y, h, b]) => {
+    add('Рельеф', { type: 'LWPOLYLINE', flag: 0, vertices: V([[-12, y + 1.5, b], [4, y, -b], [20, y + 0.8, b], [38, y - 0.6, 0]]) });
+    txt('Рельеф', h.toFixed(1), 6, y + 0.4, 0.6, 0, 0);
+  });
+  add('Станции', { type: 'INSERT', name: 'Станция', insertionPoint: { x: E - 12, y: N - 14, z: 154.12 }, xScale: 1, yScale: 1, zScale: 1, rotation: 0,
+    attribs: [{ tag: 'НОМЕР', layer: 'Подписи', colorIndex: 256, flags: 0, text: { text: 'ст.1', startPoint: { x: E - 10.6, y: N - 13.6 }, textHeight: 0.8, rotation: 0, xScale: 1, halign: 0, valign: 0 } }] });
+  add('Подписи', { type: 'MTEXT', text: '{\\fArial|b1;Исполнительная съёмка}\\Pпример, координаты условные', insertionPoint: { x: E - 6, y: N + 32, z: 0 }, textHeight: 1.1, attachmentPoint: 1, direction: { x: 1, y: 0, z: 0 }, lineSpacing: 1 });
+  const L = (name, ci) => ({ name, colorIndex: ci });
+  return {
+    tables: {
+      LAYER: { entries: [L('0', 7), L('Здание', 7), L('Отмостка', 8), L('Оси', 1), L('Съёмка', 6), L('Подписи', 3), L('Рельеф', 30), L('Станции', 5)] },
+      BLOCK_RECORD: { entries: [{ name: '*Model_Space', handle: 'MS', entities: [] }, { name: 'Станция', handle: 'B1', basePoint: { x: 0, y: 0, z: 0 },
+        entities: [{ type: 'LWPOLYLINE', layer: '0', colorIndex: 0, flag: 1, vertices: [{ x: -0.9, y: -0.6, bulge: 0 }, { x: 0.9, y: -0.6, bulge: 0 }, { x: 0, y: 0.95, bulge: 0 }] },
+          { type: 'CIRCLE', layer: '0', colorIndex: 0, center: { x: 0, y: 0, z: 0 }, radius: 0.12 }] }] }
+    },
+    entities: ents
+  };
+}
+
+readTheme();
+const smp = flatten(sampleDb());
+setDoc(smp, 'Пример чертежа', true);
+requestAnimationFrame(() => {
+  fit();
+  const sn = S.doc.snaps, ox = 2195400 + 30.006, oy = 470200 + 11.989;
+  for (let i = 0; i < sn.k.length; i++) if (sn.k[i] === KIND.POINT && Math.abs(sn.x[i] - ox) < 1e-6 && Math.abs(sn.y[i] - oy) < 1e-6) { S.sel = { x: sn.x[i], y: sn.y[i], z: sn.z[i], k: sn.k[i], l: sn.l[i], r: -1 }; break; }
+  showCard(); req();
+});
+document.fonts && document.fonts.ready.then(req);
+startWorker();
+const idle = window.requestIdleCallback || (f => setTimeout(f, 600));
+idle(() => send({ t: 'init' }));
+// offline copy where the host allows service workers (GitHub Pages); the claude.ai viewer refuses them
+try { if (navigator.serviceWorker && /^https:|^http:\/\/(localhost|127\.0\.0\.1)/.test(location.href)) navigator.serviceWorker.register('sw.js').catch(() => { }); } catch (e) { }
+}
+</script>
+</body>
+</html>
