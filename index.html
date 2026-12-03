@@ -93,6 +93,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .pbar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
 .pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
 .lc small{display:block;margin-top:8px;color:var(--mut);font-size:14px}
+/* Home Screen apps installed with a translucent status bar (iOS 26.1+ blurs it): keep the controls below the blur */
+@media (display-mode:standalone){.bar{padding-top:calc(max(8px,env(safe-area-inset-top)) + min(env(safe-area-inset-top),48px))}}
 @media (max-width:640px){.tool span,.open span{display:none}.open{padding:0 12px}.tools{gap:0}.tool{padding:0 8px}}
 @media (max-width:600px){
 #card{left:8px;right:8px;width:auto;bottom:max(8px,env(safe-area-inset-bottom));padding:10px 14px 12px}
