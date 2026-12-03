@@ -47,6 +47,12 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #card{position:absolute;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));width:min(460px,calc(100% - 24px));background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:12px 16px 14px;box-shadow:0 6px 18px #0000001a}
 .ch{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .ch b{font-size:17px;font-weight:600}
+.seg{display:inline-flex;margin-left:auto;border:1px solid var(--rule);border-radius:10px;overflow:hidden;flex:none}
+.seg button{min-height:44px;padding:0 12px;border:0;background:transparent;font-weight:500}
+.seg button+button{border-left:1px solid var(--rule)}
+.seg button[aria-pressed=true]{background:var(--acc);color:#16191c;font-weight:600}
+#loupe{position:absolute;left:0;top:0;box-sizing:content-box;width:150px;height:150px;border-radius:50%;border:3px solid var(--acc);background:var(--paper);box-shadow:0 8px 22px #00000059;pointer-events:none;z-index:2}
+#loupe[hidden]{display:none}
 .lay{display:inline-flex;align-items:center;gap:6px;color:var(--mut);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .sw{width:10px;height:10px;border-radius:2px;flex:none;border:1px solid #0000002a}
 .vals{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:2px 18px}
@@ -117,6 +123,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
   </header>
   <main id="stage">
     <canvas id="cv" aria-label="Чертёж"></canvas>
+    <canvas id="loupe" aria-hidden="true" hidden></canvas>
     <section id="card" aria-live="polite"><p class="hint">Загружаю пример…</p></section>
     <aside id="panel" hidden></aside>
     <div id="load" hidden><div class="lc"><p id="lmsg">Открываю файл</p><div class="pbar"><i id="lbar"></i></div><small id="lsub"></small></div></div>
@@ -131,7 +138,7 @@ const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), card = $('car
 const FONT = '"IBM Plex Sans Condensed","Arial Narrow",sans-serif';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const S = { doc: null, s: 1, tx: 0, ty: 0, mode: 'id', axes: 'cad', sel: null, ma: null, mb: null, hi: null, gest: false, anim: 0, panel: null, wasm: null, busy: null, err: null };
+const S = { doc: null, s: 1, tx: 0, ty: 0, mode: 'id', axes: 'cad', sel: null, ma: null, mb: null, act: 1, tip: null, drag: null, cand: null, peek: -1e9, ver: 0, cardDirty: false, hi: null, gest: false, anim: 0, panel: null, wasm: null, busy: null, err: null };
 try { S.axes = localStorage.getItem('dwgc.axes') === 'geo' ? 'geo' : 'cad'; } catch (e) { }
 let W = 0, H = 0, dpr = 1, rq = 0;
 
@@ -142,7 +149,7 @@ const readTheme = () => {
   const cs = getComputedStyle(document.documentElement), g = n => cs.getPropertyValue(n).trim();
   const bg = g('--paper');
   T = { bg, ink: g('--ink'), acc: g('--acc'), accInk: g('--acc-ink'), card: g('--card'), dark: lum(bg) < 0.4 };
-  cache.clear(); req();
+  cache.clear(); S.ver++; req();
 };
 function lum(c) { const m = c.match(/^#?([0-9a-f]{6})$/i); if (!m) return 1; const n = parseInt(m[1], 16); return (0.2126 * (n >> 16 & 255) + 0.7152 * (n >> 8 & 255) + 0.0722 * (n & 255)) / 255; }
 const col = rgb => {
@@ -207,62 +214,74 @@ function zoomAt(x, y, k) {
 
 // ---------- drawing ----------
 const AL = ['left', 'center', 'right'];
-function render() {
-  rq = 0;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = T.bg; ctx.fillRect(0, 0, W, H);
+const scene = document.createElement('canvas'), sctx = scene.getContext('2d');
+let sceneKey = '';
+// the drawing itself, for the main view and for the loupe
+function drawScene(c, w, h, r, s, tx, ty, lite) {
+  c.setTransform(r, 0, 0, r, 0, 0);
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
   const d = S.doc; if (!d) return;
   const on = d.layers.map(l => l.on), ox = d.origin[0], oy = d.origin[1];
-  ctx.setTransform(dpr * S.s, 0, 0, -dpr * S.s, dpr * S.tx, dpr * S.ty);
-  const vx0 = -S.tx / S.s, vx1 = (W - S.tx) / S.s, vy0 = (S.ty - H) / S.s, vy1 = S.ty / S.s;
+  c.setTransform(r * s, 0, 0, -r * s, r * tx, r * ty);
+  const vx0 = -tx / s, vx1 = (w - tx) / s, vy0 = (ty - h) / s, vy1 = ty / s;
   const vis = g => on[g.layer] && g.b[0] <= vx1 && g.b[2] >= vx0 && g.b[1] <= vy1 && g.b[3] >= vy0;
-  for (const g of d.groups) if (g.kind === 1 && vis(g)) { ctx.fillStyle = col(g.rgb); ctx.fill(g.path, 'evenodd'); }
-  ctx.lineWidth = (dpr > 1.5 ? 0.8 : 1) / S.s; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const lite = S.gest && d.patPts > 150000;
-  for (const g of d.groups) if ((g.kind === 0 || (g.kind === 3 && !lite && g.sp * S.s >= 3)) && vis(g)) { ctx.strokeStyle = col(g.rgb); ctx.stroke(g.path); }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  // points
+  for (const g of d.groups) if (g.kind === 1 && vis(g)) { c.fillStyle = col(g.rgb); c.fill(g.path, 'evenodd'); }
+  c.lineWidth = (r > 1.5 ? 0.8 : 1) / s; c.lineJoin = 'round'; c.lineCap = 'round';
+  const noPat = lite && d.patPts > 150000;
+  for (const g of d.groups) if ((g.kind === 0 || (g.kind === 3 && !noPat && g.sp * s >= 3)) && vis(g)) { c.strokeStyle = col(g.rgb); c.stroke(g.path); }
+  c.setTransform(r, 0, 0, r, 0, 0);
   const sn = d.snaps; let last = '';
-  const ps = Math.max(2, Math.min(5, S.s * 0.15));
+  const ps = Math.max(2, Math.min(5, s * 0.15));
   for (let i = 0; i < sn.k.length; i++) {
     if (sn.k[i] !== KIND.POINT || !on[sn.l[i]]) continue;
-    const X = (sn.x[i] - ox) * S.s + S.tx, Y = -(sn.y[i] - oy) * S.s + S.ty;
-    if (X < -6 || Y < -6 || X > W + 6 || Y > H + 6) continue;
-    const c = col(sn.c[i]); if (c !== last) { ctx.fillStyle = c; last = c; }
-    ctx.fillRect(X - ps / 2, Y - ps / 2, ps, ps);
+    const X = (sn.x[i] - ox) * s + tx, Y = -(sn.y[i] - oy) * s + ty;
+    if (X < -6 || Y < -6 || X > w + 6 || Y > h + 6) continue;
+    const cc = col(sn.c[i]); if (cc !== last) { c.fillStyle = cc; last = cc; }
+    c.fillRect(X - ps / 2, Y - ps / 2, ps, ps);
   }
-  // texts
-  if (!(S.gest && d.texts.length > 2500)) {
-    let lf = '', lc = '';
-    for (const t of d.texts) {
-      if (!on[t.l]) continue;
-      const px = t.h * S.s; if (px < 3) continue;
-      const X = t.x * S.s + S.tx, Y = -t.y * S.s + S.ty, ext = px * (t.s.length + 2) * t.w;
-      if (X < -ext || X > W + ext || Y < -ext || Y > H + ext) continue;
-      const fs = Math.round(px / 0.7 * 2) / 2, f = fs + 'px ' + FONT;
-      if (f !== lf) { ctx.font = f; lf = f; }
-      const c = col(t.c); if (c !== lc) { ctx.fillStyle = c; lc = c; }
-      ctx.textAlign = AL[t.ha] || 'left';
-      const co = Math.cos(t.r), si = Math.sin(t.r);
-      ctx.setTransform(dpr * co * t.w, -dpr * si * t.w, dpr * si, dpr * co, dpr * X, dpr * Y);
-      if (t.s.indexOf('\n') < 0) ctx.fillText(t.s, 0, t.va === 3 ? px : t.va === 2 ? px / 2 : 0);
-      else {
-        const ls = t.s.split('\n'), lh = px * 1.667 * t.ls, n = ls.length;
-        const y0 = t.va === 3 ? px : t.va === 2 ? px / 2 - (n - 1) * lh / 2 : -(n - 1) * lh;
-        for (let i = 0; i < n; i++) ctx.fillText(ls[i], 0, y0 + i * lh);
-      }
+  if (lite && d.texts.length > 2500) return;
+  let lf = '', lc = '';
+  for (const t of d.texts) {
+    if (!on[t.l]) continue;
+    const px = t.h * s; if (px < 3) continue;
+    const X = t.x * s + tx, Y = -t.y * s + ty, ext = px * (t.s.length + 2) * t.w;
+    if (X < -ext || X > w + ext || Y < -ext || Y > h + ext) continue;
+    const f = Math.round(px / 0.7 * 2) / 2 + 'px ' + FONT;
+    if (f !== lf) { c.font = f; lf = f; }
+    const cc = col(t.c); if (cc !== lc) { c.fillStyle = cc; lc = cc; }
+    c.textAlign = AL[t.ha] || 'left';
+    const co = Math.cos(t.r), si = Math.sin(t.r);
+    c.setTransform(r * co * t.w, -r * si * t.w, r * si, r * co, r * X, r * Y);
+    if (t.s.indexOf('\n') < 0) c.fillText(t.s, 0, t.va === 3 ? px : t.va === 2 ? px / 2 : 0);
+    else {
+      const ls = t.s.split('\n'), lh = px * 1.667 * t.ls, n = ls.length;
+      const y0 = t.va === 3 ? px : t.va === 2 ? px / 2 - (n - 1) * lh / 2 : -(n - 1) * lh;
+      for (let i = 0; i < n; i++) c.fillText(ls[i], 0, y0 + i * lh);
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
-  overlay();
+  c.setTransform(r, 0, 0, r, 0, 0);
 }
-function mark(p, label, big) {
+function render() {
+  rq = 0;
+  if (!cv.width || !cv.height) return;
+  if (scene.width !== cv.width || scene.height !== cv.height) { scene.width = cv.width; scene.height = cv.height; sceneKey = ''; }
+  const key = [W, H, dpr, S.s, S.tx, S.ty, S.gest, S.ver].join();
+  if (key !== sceneKey) { sceneKey = key; drawScene(sctx, W, H, dpr, S.s, S.tx, S.ty, S.gest); }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(scene, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (S.doc) overlay();
+  if (S.cardDirty) { S.cardDirty = false; showCard(); }
+  drawLoupe();
+}
+function ring(c, x, y, r) {
+  c.lineWidth = 5; c.strokeStyle = T.bg; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke();
+  c.lineWidth = 2.5; c.strokeStyle = T.acc; c.stroke();
+}
+function mark(p, label) {
   const [X, Y] = scr(p);
-  let r = big ? 11 : 9, k = 1;
+  let r = 9, k = 1;
   if (S.anim && !reduce) { k = Math.min(1, (performance.now() - S.anim) / 220); r += 22 * (1 - k) ** 2; }
-  ctx.lineWidth = 2.5; ctx.strokeStyle = T.acc;
-  ctx.beginPath(); ctx.arc(X, Y, r, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(X - r - 7, Y); ctx.lineTo(X - r + 3, Y); ctx.moveTo(X + r - 3, Y); ctx.lineTo(X + r + 7, Y); ctx.moveTo(X, Y - r - 7); ctx.lineTo(X, Y - r + 3); ctx.moveTo(X, Y + r - 3); ctx.lineTo(X, Y + r + 7); ctx.stroke();
+  ring(ctx, X, Y, r);
   if (label) pill(label, X + r + 6, Y - r - 6);
   return k;
 }
@@ -281,17 +300,113 @@ function overlay() {
       const [x1, y1] = scr(S.ma), [x2, y2] = scr(S.mb);
       ctx.lineWidth = 2; ctx.strokeStyle = T.acc; ctx.setLineDash([8, 5]);
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
-      k = Math.min(mark(S.ma, '1'), mark(S.mb, '2'));
       pill(f3(Math.hypot(S.mb.x - S.ma.x, S.mb.y - S.ma.y)), (x1 + x2) / 2 + 8, (y1 + y2) / 2);
-    } else if (S.ma) k = mark(S.ma, '1');
-  } else if (S.sel) k = mark(S.sel, null, true);
+    }
+    if (S.ma) k = Math.min(k, mark(S.ma, '1'));
+    if (S.mb) k = Math.min(k, mark(S.mb, '2'));
+  }
+  k = Math.min(k, reticle());
   if (k < 1) req(); else S.anim = 0;
+}
+
+// ---------- aiming: a crosshair led by an arrow from a handle, with a loupe ----------
+const slotPt = () => S.mode === 'measure' ? (S.act === 1 ? S.ma : S.mb) : S.sel;
+function autoOff(x, y) {
+  let dx = 40, dy = 78;
+  if (y + dy + 30 > H - cardCover()) dy = -dy;
+  if (x + dx + 30 > W) dx = -dx;
+  return [dx, dy];
+}
+function handlePos() {
+  if (!S.tip || !S.doc) return null;
+  const [x, y] = scr(S.tip), o = S.drag ? S.drag.off : autoOff(x, y);
+  return [x + o[0], y + o[1], x, y];
+}
+function reticle() {
+  const hp = handlePos(); if (!hp) return 1;
+  const [hx, hy, X, Y] = hp;
+  let k = 1;
+  const p = S.drag ? S.cand : (S.mode === 'id' ? S.sel : null);
+  if (p && p.k) {
+    const [sx, sy] = scr(p);
+    let rr = 11;
+    if (S.anim && !reduce && !S.drag) { k = Math.min(1, (performance.now() - S.anim) / 220); rr += 22 * (1 - k) ** 2; }
+    ring(ctx, sx, sy, rr);
+  }
+  const vx = X - hx, vy = Y - hy, L = Math.hypot(vx, vy) || 1, ux = vx / L, uy = vy / L, nx = -uy, ny = ux;
+  const ax = X - ux * 6, ay = Y - uy * 6, bx = X - ux * 17, by = Y - uy * 17;
+  ctx.lineCap = 'round';
+  for (const [st, lw] of [[T.bg, 5], [T.acc, 2]]) {
+    ctx.strokeStyle = st; ctx.lineWidth = lw; ctx.beginPath();
+    ctx.moveTo(hx + ux * 22, hy + uy * 22); ctx.lineTo(bx, by);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(X + dx * 5, Y + dy * 5); ctx.lineTo(X + dx * 15, Y + dy * 15); }
+    ctx.stroke();
+  }
+  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx + nx * 5.5, by + ny * 5.5); ctx.lineTo(bx - nx * 5.5, by - ny * 5.5); ctx.closePath();
+  ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = T.bg; ctx.stroke(); ctx.fillStyle = T.acc; ctx.fill();
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
+  ctx.beginPath(); ctx.arc(hx, hy, S.drag ? 23 : 20, 0, Math.PI * 2); ctx.fillStyle = T.acc; ctx.fill(); ctx.restore();
+  ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(hx, hy, 6, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = '#16191c'; ctx.stroke();
+  return k;
+}
+const loupe = $('loupe'), lctx = loupe.getContext('2d'), LS = 150, MAG = 4;
+function drawLoupe() {
+  const show = S.doc && S.tip && (S.drag || performance.now() - S.peek < 1500);
+  if (!show) { if (!loupe.hidden) loupe.hidden = true; return; }
+  loupe.hidden = false;
+  const n = Math.round(LS * dpr); if (loupe.width !== n || loupe.height !== n) { loupe.width = n; loupe.height = n; }
+  const d = S.doc, [X, Y] = scr(S.tip), off = S.drag ? S.drag.off : autoOff(X, Y);
+  let cx = X, cy = Y - LS / 2 - 46;
+  if (cy - LS / 2 < 6) { cy = Y; cx = X + (off[0] > 0 ? -1 : 1) * (LS / 2 + 46); }
+  cx = Math.min(Math.max(cx, LS / 2 + 6), W - LS / 2 - 6); cy = Math.min(Math.max(cy, LS / 2 + 6), H - LS / 2 - 6);
+  loupe.style.transform = `translate(${cx - LS / 2 - 3}px,${cy - LS / 2 - 3}px)`;
+  const s2 = S.s * MAG, tx2 = LS / 2 - (S.tip.x - d.origin[0]) * s2, ty2 = LS / 2 + (S.tip.y - d.origin[1]) * s2, m = LS / 2, c = lctx;
+  drawScene(c, LS, LS, dpr, s2, tx2, ty2, false);
+  const p = S.drag ? S.cand : S.last, hit = p && p.k;
+  if (hit) ring(c, (p.x - d.origin[0]) * s2 + tx2, -(p.y - d.origin[1]) * s2 + ty2, 12);
+  c.lineCap = 'round';
+  for (const [st, lw] of [[T.bg, 4], [T.acc, 1.5]]) {
+    c.strokeStyle = st; c.lineWidth = lw; c.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(m + dx * 6, m + dy * 6); c.lineTo(m + dx * 44, m + dy * 44); }
+    c.stroke();
+  }
+  const cap = hit ? KIND_NAME[p.k] : 'без привязки';
+  c.font = '600 13px ' + FONT;
+  const w = c.measureText(cap).width + 16;
+  c.fillStyle = hit ? T.acc : T.card; c.beginPath(); c.roundRect ? c.roundRect(m - w / 2, LS - 32, w, 22, 11) : c.rect(m - w / 2, LS - 32, w, 22); c.fill();
+  c.fillStyle = hit ? '#16191c' : T.ink; c.textAlign = 'center'; c.fillText(cap, m, LS - 16.5);
+}
+function setSlot(h) {
+  if (S.mode === 'measure') { if (S.act === 1) S.ma = h; else S.mb = h; }
+  else S.sel = h;
+}
+function commit(h, peek) {
+  setSlot(h); S.last = h;
+  S.tip = { x: h.x, y: h.y };
+  if (S.mode === 'measure' && S.act === 1) S.act = 2;
+  S.hi = null; S.anim = performance.now();
+  if (peek) { S.peek = performance.now(); setTimeout(req, 1560); }
+  showCard(); req();
+}
+function aimMove(q) {
+  const dr = S.drag, d = S.doc, X = q.x - dr.gx - dr.off[0], Y = q.y - dr.gy - dr.off[1];
+  S.tip = { x: (X - S.tx) / S.s + d.origin[0], y: (S.ty - Y) / S.s + d.origin[1] };
+  const h = pick(X, Y, 7);
+  S.cand = h.k ? h : null;
+  setSlot(h);
+  S.cardDirty = true; req();
+}
+function aimEnd() {
+  const h = S.cand || slotPt();
+  S.drag = null; S.cand = null;
+  if (h) commit(h, false); else req();
 }
 
 // ---------- picking ----------
 const BONUS = [0, 8, 0, 6, 2];
-function pick(x, y) {
-  const d = S.doc, sn = d.snaps, ox = d.origin[0], oy = d.origin[1], R = 26, on = d.layers.map(l => l.on);
+function pick(x, y, R = 26) {
+  const d = S.doc, sn = d.snaps, ox = d.origin[0], oy = d.origin[1], on = d.layers.map(l => l.on);
   let best = -1, bs = Infinity;
   for (let i = 0; i < sn.k.length; i++) {
     if (!on[sn.l[i]]) continue;
@@ -315,10 +430,7 @@ function nearLabels(p) {
 }
 function onTap(x, y) {
   if (!S.doc) return;
-  const h = pick(x, y);
-  if (S.mode === 'measure') { if (!S.ma || S.mb) { S.ma = h; S.mb = null; } else S.mb = h; }
-  else S.sel = h;
-  S.hi = null; S.anim = performance.now(); showCard(); req();
+  commit(pick(x, y), true);
 }
 
 // ---------- readout card ----------
@@ -336,7 +448,7 @@ function layerTag(p) {
 const axBtn = () => `<button class="btn" data-act="axes" title="Переключить порядок осей">Оси: ${S.axes === 'geo' ? 'геодезия' : 'AutoCAD'}</button>`;
 function measureNums() {
   const a = S.ma, b = S.mb, dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy);
-  const hasZ = Number.isFinite(a.z) && Number.isFinite(b.z) && (a.k === KIND.POINT || b.k === KIND.POINT || a.z || b.z);
+  const zOk = p => Number.isFinite(p.z) && (p.k === KIND.POINT || p.z !== 0), hasZ = zOk(a) && zOk(b);
   const dz = hasZ ? b.z - a.z : NaN;
   return { dx, dy, dist, dz, dir: Math.atan2(dx, dy) * 180 / Math.PI, slope: hasZ && dist > 0 ? dz / dist * 1000 : NaN, slant: hasZ ? Math.hypot(dist, dz) : NaN };
 }
@@ -347,11 +459,12 @@ function showCard() {
   else if (S.err) h = `<p class="err">${esc(S.err)}</p><div class="act"><button class="btn" data-act="open">Выбрать другой файл</button></div>`;
   else if (!d) h = '<p class="hint">Загружаю…</p>';
   else if (S.mode === 'measure') {
-    if (!S.ma) h = '<div class="ch"><b>Линейка</b></div><p class="hint">Коснитесь первой точки, затем второй. Привязка к точкам, вершинам и блокам.</p>';
-    else if (!S.mb) h = `<div class="ch"><b>Линейка</b><span class="lay">точка 1 выбрана, коснитесь второй</span></div>${vals(S.ma)}`;
+    const seg = `<div class="seg" role="group" aria-label="Какую точку двигать"><button data-act="slot1" aria-pressed="${S.act === 1}">Точка 1</button><button data-act="slot2" aria-pressed="${S.act === 2}">Точка 2</button></div>`;
+    if (!S.ma) h = `<div class="ch"><b>Линейка</b>${seg}</div><p class="hint">Коснитесь первой точки и уточните её, потянув оранжевый кружок.</p>`;
+    else if (!S.mb) h = `<div class="ch"><b>Линейка</b>${seg}</div><p class="near">Точка 1: <b>${KIND_NAME[S.ma.k].toLowerCase()}</b>${S.ma.l >= 0 ? ', слой ' + esc(d.layers[S.ma.l].name) : ''}</p>${vals(S.ma)}<p class="near">${S.act === 1 ? 'Уточните первую точку кружком или выберите «Точка 2».' : 'Теперь вторая точка: коснитесь её или тяните кружок.'}</p>`;
     else {
       const m = measureNums(), [ex, ey] = S.axes === 'geo' ? [m.dy, m.dx] : [m.dx, m.dy], [la, lb] = axLab();
-      h = `<div class="big"><b>${f3(m.dist)}</b><span>горизонтальное расстояние</span></div><div class="sub">
+      h = `<div class="ch"><b>Линейка</b>${seg}</div><div class="big"><b>${f3(m.dist)}</b><span>горизонтальное расстояние</span></div><div class="sub">
         <div><i>Δ${la[0]}</i><em>${f3(ex)}</em></div><div><i>Δ${lb[0]}</i><em>${f3(ey)}</em></div>
         <div><i>Дир. угол</i><em>${dms(m.dir)}</em></div>
         ${Number.isFinite(m.dz) ? `<div><i>ΔH</i><em>${f3(m.dz)}</em></div><div><i>Уклон</i><em>${m.slope.toFixed(1)}‰</em></div><div><i>Наклонное</i><em>${f3(m.slant)}</em></div>` : ''}
@@ -369,7 +482,7 @@ function showCard() {
       if (nl.length) extra += `<p class="near">Подписи рядом: ${nl.map(s => `<b>${esc(s)}</b>`).join(', ')}</p>`;
     }
     h = `<div class="ch"><b>${KIND_NAME[p.k]}</b>${layerTag(p)}</div>${vals(p)}${extra}<div class="act"><button class="btn" data-act="copy">Копировать</button>${axBtn()}</div>`;
-  } else h = `<p class="hint"><b>Коснитесь точки на чертеже</b>, и здесь появятся её координаты. Две точки с линейкой дают расстояние и дирекционный угол.</p><p class="fine">DWG читает LibreDWG (libredwg-web 0.9.7, GPL-3.0) прямо на устройстве.</p>`;
+  } else h = `<p class="hint"><b>Коснитесь чертежа рядом с точкой</b>, затем тяните оранжевый кружок: стрелка подведёт прицел точно, а лупа покажет место крупно.</p><p class="fine">DWG читает LibreDWG (libredwg-web 0.9.7, GPL-3.0) прямо на устройстве.</p>`;
   card.innerHTML = h;
 }
 async function copy(btn) {
@@ -386,7 +499,8 @@ card.addEventListener('click', e => {
   const a = b.dataset.act;
   if (a === 'copy') copy(b);
   else if (a === 'axes') { S.axes = S.axes === 'geo' ? 'cad' : 'geo'; try { localStorage.setItem('dwgc.axes', S.axes); } catch (er) { } showCard(); }
-  else if (a === 'clear') { S.ma = S.mb = null; showCard(); req(); }
+  else if (a === 'clear') { S.ma = S.mb = null; S.act = 1; showCard(); req(); }
+  else if (a === 'slot1' || a === 'slot2') { S.act = a === 'slot1' ? 1 : 2; const p = S.act === 1 ? S.ma : S.mb; if (p) S.tip = { x: p.x, y: p.y }; showCard(); req(); }
   else if (a === 'open') $('file').click();
 });
 
@@ -430,7 +544,7 @@ panel.addEventListener('click', e => {
   const b = e.target.closest('[data-act],[data-t]'); if (!b) return;
   const d = S.doc;
   if (b.dataset.act === 'close') closePanel();
-  else if (b.dataset.act === 'all' || b.dataset.act === 'none') { for (const L of d.layers) L.on = b.dataset.act === 'all'; fillLayers(); req(); }
+  else if (b.dataset.act === 'all' || b.dataset.act === 'none') { for (const L of d.layers) L.on = b.dataset.act === 'all'; S.ver++; fillLayers(); req(); }
   else if (b.dataset.t != null) {
     const t = d.texts[+b.dataset.t];
     S.s = Math.max(S.s, 26 / t.h);
@@ -440,7 +554,7 @@ panel.addEventListener('click', e => {
     req();
   }
 });
-panel.addEventListener('change', e => { const i = e.target.dataset.i; if (i != null) { S.doc.layers[+i].on = e.target.checked; req(); } });
+panel.addEventListener('change', e => { const i = e.target.dataset.i; if (i != null) { S.doc.layers[+i].on = e.target.checked; S.ver++; req(); } });
 addEventListener('keydown', e => { if (e.key === 'Escape' && S.panel) closePanel(); });
 
 // ---------- toolbar ----------
@@ -451,7 +565,8 @@ $('tFind').addEventListener('click', () => openPanel('find'));
 $('tMeasure').addEventListener('click', () => {
   S.mode = S.mode === 'measure' ? 'id' : 'measure';
   $('tMeasure').setAttribute('aria-pressed', S.mode === 'measure');
-  if (S.mode === 'measure' && S.sel && S.sel.k) { S.ma = S.sel; S.mb = null; }
+  if (S.mode === 'measure') { S.ma = S.sel && S.sel.k ? S.sel : null; S.mb = null; S.act = S.ma ? 2 : 1; }
+  else { const p = (S.act === 2 ? S.mb : S.ma) || S.ma || S.mb; if (p) { S.sel = p; S.tip = { x: p.x, y: p.y }; } }
   showCard(); req();
 });
 function header() {
@@ -466,13 +581,27 @@ function header() {
 const P = new Map(); let tap = null, gt = 0;
 const pos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 const gesture = () => { S.gest = true; req(); clearTimeout(gt); gt = setTimeout(() => { S.gest = false; req(); }, 140); };
+const capture = id => { try { cv.setPointerCapture(id); } catch (er) { } };
 cv.addEventListener('pointerdown', e => {
-  cv.setPointerCapture(e.pointerId);
-  const q = pos(e); P.set(e.pointerId, q);
+  const q = pos(e);
+  if (S.drag) return;
+  if (P.size === 0 && S.doc) {
+    const hp = handlePos();
+    if (hp && Math.hypot(q.x - hp[0], q.y - hp[1]) <= 32) {
+      capture(e.pointerId);
+      S.drag = { id: e.pointerId, off: [hp[0] - hp[2], hp[1] - hp[3]], gx: q.x - hp[0], gy: q.y - hp[1] };
+      S.hi = null; S.peek = 0; tap = null; cv.style.cursor = 'grabbing';
+      aimMove(q); return;
+    }
+  }
+  capture(e.pointerId);
+  P.set(e.pointerId, q);
   if (P.size === 1) tap = { x: q.x, y: q.y, t: performance.now(), ok: true, panning: false };
   else if (tap) tap.ok = false;
 });
 cv.addEventListener('pointermove', e => {
+  if (S.drag) { if (e.pointerId === S.drag.id) aimMove(pos(e)); return; }
+  if (!P.size && e.pointerType === 'mouse') { const hp = handlePos(), q = pos(e); cv.style.cursor = hp && Math.hypot(q.x - hp[0], q.y - hp[1]) <= 32 ? 'grab' : ''; }
   const p = P.get(e.pointerId); if (!p) return;
   const q = pos(e);
   if (P.size === 1) {
@@ -490,6 +619,7 @@ cv.addEventListener('pointermove', e => {
   }
 });
 const up = e => {
+  if (S.drag && e.pointerId === S.drag.id) { cv.style.cursor = ''; aimEnd(); return; }
   if (!P.has(e.pointerId)) return;
   P.delete(e.pointerId);
   if (P.size === 0) { if (tap && tap.ok && e.type === 'pointerup' && performance.now() - tap.t < 600) onTap(tap.x, tap.y); tap = null; }
@@ -558,7 +688,7 @@ function setDoc(out, name, sample) {
     g.path = p;
   }
   S.doc = { ...out, name, sample, patPts: out.groups.reduce((n, g) => n + (g.kind === 3 ? g.d.length / 2 : 0), 0) };
-  S.sel = S.ma = S.mb = S.hi = null; S.err = null;
+  S.sel = S.ma = S.mb = S.hi = S.tip = S.cand = S.drag = null; S.err = null; S.act = 1; S.ver++;
   header(); showCard(); fit();
 }
 
@@ -614,10 +744,10 @@ setDoc(smp, 'Пример чертежа', true);
 requestAnimationFrame(() => {
   fit();
   const sn = S.doc.snaps, ox = 2195400 + 30.006, oy = 470200 + 11.989;
-  for (let i = 0; i < sn.k.length; i++) if (sn.k[i] === KIND.POINT && Math.abs(sn.x[i] - ox) < 1e-6 && Math.abs(sn.y[i] - oy) < 1e-6) { S.sel = { x: sn.x[i], y: sn.y[i], z: sn.z[i], k: sn.k[i], l: sn.l[i], r: -1 }; break; }
+  for (let i = 0; i < sn.k.length; i++) if (sn.k[i] === KIND.POINT && Math.abs(sn.x[i] - ox) < 1e-6 && Math.abs(sn.y[i] - oy) < 1e-6) { S.sel = { x: sn.x[i], y: sn.y[i], z: sn.z[i], k: sn.k[i], l: sn.l[i], r: -1 }; S.tip = { x: S.sel.x, y: S.sel.y }; break; }
   showCard(); req();
 });
-document.fonts && document.fonts.ready.then(req);
+document.fonts && document.fonts.ready.then(() => { S.ver++; req(); });
 startWorker();
 const idle = window.requestIdleCallback || (f => setTimeout(f, 600));
 idle(() => send({ t: 'init' }));
