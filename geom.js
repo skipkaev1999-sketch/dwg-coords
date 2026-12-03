@@ -1,6 +1,6 @@
 // Turns a LibreDWG DwgDatabase (model space) into flat data for the viewer:
 // stroke/fill groups per layer and colour, texts, and snap points.
-export const KIND = { RAW: 0, POINT: 1, VERTEX: 2, INSERT: 3, CENTER: 4 };
+export const KIND = { RAW: 0, POINT: 1, VERTEX: 2, INSERT: 3, CENTER: 4, MID: 5, QUAD: 6, INT: 7, PERP: 8, NEAR: 9 };
 export const INK = -1; // ACI 7 / white / black: drawn in the page's ink colour
 
 const TAU = Math.PI * 2;
@@ -143,6 +143,32 @@ export function flatten(db) {
   let patBudget = 600000; // pattern segments for the whole drawing
   const PG = []; // one group per pattern hatch, so each can be culled and skipped when too dense
   const Z = (cx, z) => cx.zo + cx.zs * (z || 0);
+  // exact geometry for object snaps (Float64, world coordinates): straight segments and true arcs
+  const GX1 = [], GY1 = [], GX2 = [], GY2 = [], GZ1 = [], GZ2 = [], GL = [], GF = [];
+  const AX = [], AY = [], AR = [], AS = [], AW = [], AZ = [], AL = [];
+  let geoBudget = 700000;
+  const segRec = (m, x1, y1, z1, x2, y2, z2, layer, f) => {
+    if (geoBudget-- <= 0) return;
+    GX1.push(m[0] * x1 + m[2] * y1 + m[4]); GY1.push(m[1] * x1 + m[3] * y1 + m[5]);
+    GX2.push(m[0] * x2 + m[2] * y2 + m[4]); GY2.push(m[1] * x2 + m[3] * y2 + m[5]);
+    GZ1.push(z1); GZ2.push(z2); GL.push(layer); GF.push(f);
+  };
+  const ptsRec = (m, pts, z, layer) => { for (let i = 2; i < pts.length; i += 2) segRec(m, pts[i - 2], pts[i - 1], z, pts[i], pts[i + 1], z, layer, 0); };
+  const arcRec = (m, cx0, cy0, r, a0, sw, z, layer) => {
+    const a = m[0], b = m[1], c = m[2], d = m[3], s1 = Math.hypot(a, b), s2 = Math.hypot(c, d);
+    if (Math.abs(a * c + b * d) > 1e-9 * s1 * s2 || Math.abs(s1 - s2) > 1e-9 * s1) { const pts = []; arcPts(pts, cx0, cy0, r, a0, a0 + sw, sw > 0); ptsRec(m, pts, z, layer); return; }
+    if (geoBudget-- <= 0) return;
+    const phi = Math.atan2(b, a);
+    AX.push(a * cx0 + c * cy0 + m[4]); AY.push(b * cx0 + d * cy0 + m[5]); AR.push(r * s1); AZ.push(z); AL.push(layer);
+    if (a * d - b * c > 0) { AS.push(a0 + phi); AW.push(sw); } else { AS.push(phi - a0); AW.push(-sw); }
+  };
+  const bulgeRec = (m, x1, y1, x2, y2, bl, z, layer) => {
+    const th = 4 * Math.atan(bl), dx = x2 - x1, dy = y2 - y1, ch = Math.hypot(dx, dy);
+    if (!ch) return;
+    const r = ch / (2 * Math.sin(th / 2)), h = r * Math.cos(th / 2);
+    const cx0 = (x1 + x2) / 2 - dy / ch * h, cy0 = (y1 + y2) / 2 + dx / ch * h;
+    arcRec(m, cx0, cy0, Math.abs(r), Math.atan2(y1 - cy0, x1 - cx0), th, z, layer);
+  };
 
   const ent = (e, cx) => {
     if (!e || e.isVisible === false) return;
@@ -156,6 +182,7 @@ export function flatten(db) {
       case 'LINE': {
         const a = e.startPoint, b = e.endPoint;
         poly(grp(layer, rgb, 0), m, [a.x, a.y, b.x, b.y]);
+        if (!cx.dim && !cx.nogeo) segRec(m, a.x, a.y, Z(cx, a.z), b.x, b.y, Z(cx, b.z), layer, 1);
         if (top) { snap(m, a.x, a.y, Z(cx, a.z), KIND.VERTEX, layer, -1, rgb); snap(m, b.x, b.y, Z(cx, b.z), KIND.VERTEX, layer, -1, rgb); }
         break;
       }
@@ -169,6 +196,14 @@ export function flatten(db) {
         const last = v[v.length - 1];
         if ((e.flag & 1) && v.length > 2) bulgeTo(pts, last.x, last.y, v[0].x, v[0].y, is3 ? 0 : last.bulge);
         poly(grp(layer, rgb, 0), mm, pts);
+        if (!cx.dim && !cx.nogeo) {
+          const zz = p => is3 ? Z(cx, p.z) : Z(cx, e.elevation || p.z || 0), n = v.length, segs = (e.flag & 1) && n > 2 ? n : n - 1;
+          for (let i = 0; i < segs; i++) {
+            const p1 = v[i], p2 = v[(i + 1) % n], bl = is3 ? 0 : p1.bulge;
+            if (bl) bulgeRec(mm, p1.x, p1.y, p2.x, p2.y, bl, zz(p1), layer);
+            else segRec(mm, p1.x, p1.y, zz(p1), p2.x, p2.y, zz(p2), layer, 1);
+          }
+        }
         if (top) for (const p of v) snap(mm, p.x, p.y, is3 ? Z(cx, p.z) : Z(cx, e.elevation || p.z || 0), KIND.VERTEX, layer, -1, rgb);
         break;
       }
@@ -177,6 +212,12 @@ export function flatten(db) {
         if (t === 'CIRCLE') arcPts(pts, c.x, c.y, e.radius, 0, TAU, true);
         else arcPts(pts, c.x, c.y, e.radius, e.startAngle, e.endAngle, true);
         poly(grp(layer, rgb, 0), mm, pts);
+        if (!cx.dim && !cx.nogeo) {
+          let sw = t === 'CIRCLE' ? TAU : e.endAngle - e.startAngle;
+          while (sw <= 1e-12) sw += TAU;
+          while (sw > TAU + 1e-9) sw -= TAU;
+          arcRec(mm, c.x, c.y, e.radius, t === 'CIRCLE' ? 0 : e.startAngle, sw, Z(cx, c.z), layer);
+        }
         if (top) {
           snap(mm, c.x, c.y, Z(cx, c.z), KIND.CENTER, layer, -1, rgb);
           if (t === 'ARC') { snap(mm, pts[0], pts[1], Z(cx, c.z), KIND.VERTEX, layer, -1, rgb); snap(mm, pts[pts.length - 2], pts[pts.length - 1], Z(cx, c.z), KIND.VERTEX, layer, -1, rgb); }
@@ -187,6 +228,7 @@ export function flatten(db) {
         const c = e.center, M = e.majorAxisEndPoint, nz = e.extrusionDirection && e.extrusionDirection.z < -0.5 ? -1 : 1, pts = [];
         ellPts(pts, c.x, c.y, M.x, M.y, e.axisRatio || 1, e.startAngle || 0, e.endAngle || TAU, nz, true);
         poly(grp(layer, rgb, 0), m, pts);
+        if (!cx.dim && !cx.nogeo) ptsRec(m, pts, Z(cx, c.z), layer);
         if (top) snap(m, c.x, c.y, Z(cx, c.z), KIND.CENTER, layer, -1, rgb);
         break;
       }
@@ -195,6 +237,7 @@ export function flatten(db) {
         const pts = cps.length >= 2 ? splinePts(cps, e.knots, e.degree, e.weights) : [];
         if (pts.length < 4) for (const p of e.fitPoints || []) pts.push(p.x, p.y);
         poly(grp(layer, rgb, 0), m, pts);
+        if (!cx.dim && !cx.nogeo) ptsRec(m, pts, NaN, layer);
         if (top && pts.length >= 4) { snap(m, pts[0], pts[1], NaN, KIND.VERTEX, layer, -1, rgb); snap(m, pts[pts.length - 2], pts[pts.length - 1], NaN, KIND.VERTEX, layer, -1, rgb); }
         break;
       }
@@ -219,7 +262,7 @@ export function flatten(db) {
         if (b && b.entities && cx.depth < 12 && rows * cols <= 400) {
           const bp = b.basePoint || { x: 0, y: 0, z: 0 };
           const base = mul(mm, mul(Tm(ip.x, ip.y), Rm(e.rotation || 0))), tail = mul(Sm(sx, sy), Tm(-bp.x, -bp.y));
-          const sub = { zo: Z(cx, ip.z) - cx.zs * sz * (bp.z || 0), zs: cx.zs * sz, layer, color: rgb, depth: cx.depth + 1, dim: cx.dim };
+          const sub = { zo: Z(cx, ip.z) - cx.zs * sz * (bp.z || 0), zs: cx.zs * sz, layer, color: rgb, depth: cx.depth + 1, dim: cx.dim, nogeo: cx.nogeo };
           for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
             sub.m = mul(mul(base, Tm(c * (e.columnSpacing || 0), r * (e.rowSpacing || 0))), tail);
             for (const be of b.entities) if (be.type !== 'ATTDEF') ent(be, sub);
@@ -254,7 +297,7 @@ export function flatten(db) {
       case 'ACAD_TABLE': {
         const b = blocksH.get(e.blockRecordHandle);
         if (b && b.entities && cx.depth < 12) {
-          const sub = { m, zo: cx.zo, zs: cx.zs, layer, color: rgb, depth: cx.depth + 1, dim: cx.dim };
+          const sub = { m, zo: cx.zo, zs: cx.zs, layer, color: rgb, depth: cx.depth + 1, dim: cx.dim, nogeo: true };
           for (const be of b.entities) ent(be, sub);
         }
         break;
@@ -376,11 +419,45 @@ export function flatten(db) {
     groups.push({ layer: g.layer, rgb: g.rgb, kind: g.kind, d: f, b: [x0, y0, x1, y1], sp: g.sp || 0 });
   }
   for (const t of texts) { t.x -= ox; t.y -= oy; }
+  const geo = {
+    sx1: Float64Array.from(GX1), sy1: Float64Array.from(GY1), sx2: Float64Array.from(GX2), sy2: Float64Array.from(GY2),
+    sz1: Float64Array.from(GZ1), sz2: Float64Array.from(GZ2), sl: Uint32Array.from(GL), sf: Uint8Array.from(GF),
+    ax: Float64Array.from(AX), ay: Float64Array.from(AY), ar: Float64Array.from(AR), as: Float64Array.from(AS), aw: Float64Array.from(AW), az: Float64Array.from(AZ), al: Uint32Array.from(AL)
+  };
+  geo.grid = buildGrid(geo, box);
   return {
     layers, groups, texts, refs, origin: [ox, oy], box: [box[0] - ox, box[1] - oy, box[2] - ox, box[3] - oy],
     snaps: { x: Float64Array.from(SX), y: Float64Array.from(SY), z: Float64Array.from(SZ), k: Uint8Array.from(SK), l: Uint32Array.from(SL), r: Int32Array.from(SR), c: Int32Array.from(SC) },
-    stats: { top: top.length, skipped, truncated }
+    geo, stats: { top: top.length, skipped, truncated, geoFull: geoBudget <= 0 }
   };
+}
+
+// Uniform grid over the snap geometry: cell -> items (segments first, then arcs). Items spanning too many cells go to 'big'.
+function buildGrid(g, box) {
+  const nS = g.sx1.length, nA = g.ax.length, nI = nS + nA;
+  const bw = Math.max(box[2] - box[0], 1e-6), bh = Math.max(box[3] - box[1], 1e-6);
+  const x0 = box[0] - bw * 0.5, y0 = box[1] - bh * 0.5, N = Math.max(8, Math.min(512, Math.ceil(Math.sqrt(nI / 2))));
+  const cw = bw * 2 / N, ch = bh * 2 / N;
+  const cx = v => Math.min(N - 1, Math.max(0, Math.floor((v - x0) / cw))), cy = v => Math.min(N - 1, Math.max(0, Math.floor((v - y0) / ch)));
+  const rng = i => {
+    if (i < nS) return [cx(Math.min(g.sx1[i], g.sx2[i])), cy(Math.min(g.sy1[i], g.sy2[i])), cx(Math.max(g.sx1[i], g.sx2[i])), cy(Math.max(g.sy1[i], g.sy2[i]))];
+    const j = i - nS, r = g.ar[j];
+    return [cx(g.ax[j] - r), cy(g.ay[j] - r), cx(g.ax[j] + r), cy(g.ay[j] + r)];
+  };
+  const count = new Uint32Array(N * N + 1), big = [];
+  for (let i = 0; i < nI; i++) {
+    const [a, b, c, d] = rng(i);
+    if ((c - a + 1) * (d - b + 1) > 1024) { big.push(i); continue; }
+    for (let y = b; y <= d; y++) for (let x = a; x <= c; x++) count[y * N + x + 1]++;
+  }
+  for (let k = 1; k <= N * N; k++) count[k] += count[k - 1];
+  const start = count.slice(), fill = count.slice(0, N * N), items = new Uint32Array(count[N * N]);
+  for (let i = 0; i < nI; i++) {
+    const [a, b, c, d] = rng(i);
+    if ((c - a + 1) * (d - b + 1) > 1024) continue;
+    for (let y = b; y <= d; y++) for (let x = a; x <= c; x++) items[fill[y * N + x]++] = i;
+  }
+  return { x0, y0, cw, ch, n: N, start, items, big: Uint32Array.from(big) };
 }
 
 // Pattern lines of one hatch, clipped to its loops with the odd-parity rule.

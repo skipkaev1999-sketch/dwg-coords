@@ -47,6 +47,12 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #card{position:absolute;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));width:min(460px,calc(100% - 24px));background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:12px 16px 14px;box-shadow:0 6px 18px #0000001a}
 .ch{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .ch b{font-size:17px;font-weight:600}
+.og{width:24px;height:24px;fill:none;stroke:var(--acc-ink);stroke-width:2;flex:none}
+.list span small{display:block;color:var(--mut);font-size:13px;white-space:normal;line-height:1.3}
+.list input:disabled~svg,.list input:disabled~span{opacity:.45}
+.tgl{display:flex;align-items:center;gap:10px;min-height:44px;flex:1 1 12em;font-weight:500}
+.pr .tgl input{flex:none;width:20px;height:20px;min-height:0;padding:0;accent-color:var(--acc)}
+.tool.off svg{opacity:.4}
 .seg{display:inline-flex;margin-left:auto;border:1px solid var(--rule);border-radius:10px;overflow:hidden;flex:none}
 .seg button{min-height:44px;padding:0 12px;border:0;background:transparent;font-weight:500}
 .seg button+button{border-left:1px solid var(--rule)}
@@ -116,6 +122,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     <div class="doc"><b id="fname">Пример чертежа</b><small id="fmeta">Откройте свой DWG или DXF: файл читается здесь и никуда не отправляется</small></div>
     <nav class="tools" aria-label="Инструменты">
       <button class="tool" id="tMeasure" aria-pressed="false" aria-label="Линейка"><svg class="i" viewBox="0 0 24 24"><path d="M3 16.5 16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></svg><span>Линейка</span></button>
+      <button class="tool" id="tSnap" aria-label="Привязка"><svg class="i" viewBox="0 0 24 24"><path d="M6 3.5v8a6 6 0 0 0 12 0v-8h-4.2v8a1.8 1.8 0 0 1-3.6 0v-8z"/><path d="M6 7.6h4.2M13.8 7.6H18"/></svg><span>Привязка</span></button>
       <button class="tool" id="tLayers" aria-label="Слои"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12.5 12 17.5l9.5-5"/><path d="M2.5 16.5 12 21.5l9.5-5"/></svg><span>Слои</span></button>
       <button class="tool" id="tFind" aria-label="Найти подпись"><svg class="i" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Найти</span></button>
       <button class="tool" id="tFit" aria-label="Показать весь чертёж"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Всё</span></button>
@@ -174,7 +181,7 @@ const f3 = v => Number.isFinite(v) ? v.toFixed(3) : '—';
 const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return (m > 10 && m < 20) ? c : k === 1 ? a : (k > 1 && k < 5) ? b : c; };
 const num = n => n.toLocaleString('ru-RU');
 const VER = { AC1015: 'DWG 2000', AC1018: 'DWG 2004', AC1021: 'DWG 2007', AC1024: 'DWG 2010', AC1027: 'DWG 2013', AC1032: 'DWG 2018' };
-const KIND_NAME = ['Место касания', 'Точка', 'Вершина', 'Вставка блока', 'Центр'];
+const KIND_NAME = ['Место касания', 'Точка', 'Конечная точка', 'Вставка блока', 'Центр', 'Середина', 'Квадрант', 'Пересечение', 'Нормаль', 'На линии'];
 const dms = a => { a = ((a % 360) + 360) % 360; let d = Math.floor(a), mf = (a - d) * 60, m = Math.floor(mf), s = Math.round((mf - m) * 60); if (s === 60) { s = 0; m++; } if (m === 60) { m = 0; d = (d + 1) % 360; } return `${d}°${String(m).padStart(2, '0')}′${String(s).padStart(2, '0')}″`; };
 const axes = p => S.axes === 'geo' ? [p.y, p.x] : [p.x, p.y];
 const axLab = () => S.axes === 'geo' ? [['X', 'север'], ['Y', 'восток']] : [['X', ''], ['Y', '']];
@@ -329,9 +336,9 @@ function reticle() {
   const p = S.drag ? S.cand : (S.mode === 'id' ? S.sel : null);
   if (p && p.k) {
     const [sx, sy] = scr(p);
-    let rr = 11;
-    if (S.anim && !reduce && !S.drag) { k = Math.min(1, (performance.now() - S.anim) / 220); rr += 22 * (1 - k) ** 2; }
-    ring(ctx, sx, sy, rr);
+    let gs = 7;
+    if (S.anim && !reduce && !S.drag) { k = Math.min(1, (performance.now() - S.anim) / 220); gs += 16 * (1 - k) ** 2; }
+    glyph(ctx, sx, sy, p.k, gs);
   }
   const vx = X - hx, vy = Y - hy, L = Math.hypot(vx, vy) || 1, ux = vx / L, uy = vy / L, nx = -uy, ny = ux;
   const ax = X - ux * 6, ay = Y - uy * 6, bx = X - ux * 17, by = Y - uy * 17;
@@ -364,7 +371,7 @@ function drawLoupe() {
   const s2 = S.s * MAG, tx2 = LS / 2 - (S.tip.x - d.origin[0]) * s2, ty2 = LS / 2 + (S.tip.y - d.origin[1]) * s2, m = LS / 2, c = lctx;
   drawScene(c, LS, LS, dpr, s2, tx2, ty2, false);
   const p = S.drag ? S.cand : S.last, hit = p && p.k;
-  if (hit) ring(c, (p.x - d.origin[0]) * s2 + tx2, -(p.y - d.origin[1]) * s2 + ty2, 12);
+  if (hit) glyph(c, (p.x - d.origin[0]) * s2 + tx2, -(p.y - d.origin[1]) * s2 + ty2, p.k, 10);
   c.lineCap = 'round';
   for (const [st, lw] of [[T.bg, 4], [T.acc, 1.5]]) {
     c.strokeStyle = st; c.lineWidth = lw; c.beginPath();
@@ -403,20 +410,156 @@ function aimEnd() {
   if (h) commit(h, false); else req();
 }
 
-// ---------- picking ----------
-const BONUS = [0, 8, 0, 6, 2];
-function pick(x, y, R = 26) {
-  const d = S.doc, sn = d.snaps, ox = d.origin[0], oy = d.origin[1], on = d.layers.map(l => l.on);
-  let best = -1, bs = Infinity;
-  for (let i = 0; i < sn.k.length; i++) {
-    if (!on[sn.l[i]]) continue;
-    const X = (sn.x[i] - ox) * S.s + S.tx; if (Math.abs(X - x) > R) continue;
-    const Y = -(sn.y[i] - oy) * S.s + S.ty; if (Math.abs(Y - y) > R) continue;
-    const dd = Math.hypot(X - x, Y - y); if (dd > R) continue;
-    const sc = dd - BONUS[sn.k[i]]; if (sc < bs) { bs = sc; best = i; }
+// ---------- picking: object snaps as in AutoCAD ----------
+const TAU = Math.PI * 2;
+const OS_DEF = { on: true, end: true, mid: false, cen: true, node: true, quad: false, int: true, ins: true, perp: false, near: false };
+const OSM = [
+  ['end', KIND.VERTEX, 'Конечная точка', 'концы отрезков и дуг, вершины полилиний'],
+  ['mid', KIND.MID, 'Середина', 'середины отрезков и дуг'],
+  ['cen', KIND.CENTER, 'Центр', 'центры окружностей и дуг'],
+  ['node', KIND.POINT, 'Узел', 'точки (POINT), пикеты съёмки'],
+  ['quad', KIND.QUAD, 'Квадрант', 'точки окружности на 0°, 90°, 180° и 270°'],
+  ['int', KIND.INT, 'Пересечение', 'пересечения отрезков, дуг и окружностей'],
+  ['ins', KIND.INSERT, 'Вставка', 'базовые точки блоков'],
+  ['perp', KIND.PERP, 'Нормаль', 'основание перпендикуляра из точки 1 линейки'],
+  ['near', KIND.NEAR, 'Ближайшая', 'любая точка на линии под прицелом']
+];
+S.os = { ...OS_DEF };
+try { Object.assign(S.os, JSON.parse(localStorage.getItem('dwgc.osnap') || '{}')); } catch (e) { }
+const saveOs = () => { try { localStorage.setItem('dwgc.osnap', JSON.stringify(S.os)); } catch (e) { } };
+// marker shapes, shared by the canvas and the settings list
+const circ = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+function glyphD(k, x, y, s) {
+  const f = n => +n.toFixed(2), P = (a, b) => f(a) + ' ' + f(b);
+  switch (k) {
+    case KIND.VERTEX: return `M${P(x - s, y - s)}H${f(x + s)}V${f(y + s)}H${f(x - s)}Z`;
+    case KIND.MID: return `M${P(x, y - s * 1.2)}L${P(x + s * 1.15, y + s * 0.8)}L${P(x - s * 1.15, y + s * 0.8)}Z`;
+    case KIND.CENTER: return circ(x, y, s);
+    case KIND.POINT: return circ(x, y, s) + `M${P(x - s * 0.7, y - s * 0.7)}L${P(x + s * 0.7, y + s * 0.7)}M${P(x - s * 0.7, y + s * 0.7)}L${P(x + s * 0.7, y - s * 0.7)}`;
+    case KIND.QUAD: return `M${P(x, y - s * 1.3)}L${P(x + s * 1.3, y)}L${P(x, y + s * 1.3)}L${P(x - s * 1.3, y)}Z`;
+    case KIND.INT: return `M${P(x - s, y - s)}L${P(x + s, y + s)}M${P(x - s, y + s)}L${P(x + s, y - s)}`;
+    case KIND.INSERT: return `M${P(x - s, y - s)}H${f(x + s * 0.3)}V${f(y + s * 0.3)}H${f(x - s)}ZM${P(x - s * 0.3, y - s * 0.3)}H${f(x + s)}V${f(y + s)}H${f(x - s * 0.3)}Z`;
+    case KIND.PERP: return `M${P(x - s, y - s)}V${f(y + s)}H${f(x + s)}M${P(x - s, y)}H${f(x)}V${f(y + s)}`;
+    case KIND.NEAR: return `M${P(x - s, y - s)}H${f(x + s)}L${P(x - s, y + s)}H${f(x + s)}Z`;
   }
-  if (best >= 0) return { x: sn.x[best], y: sn.y[best], z: sn.z[best], k: sn.k[best], l: sn.l[best], r: sn.r[best] };
-  return { x: (x - S.tx) / S.s + ox, y: (S.ty - y) / S.s + oy, z: NaN, k: 0, l: -1, r: -1 };
+  return circ(x, y, s);
+}
+function glyph(c, x, y, k, s) {
+  const d = new Path2D(glyphD(k, x, y, s));
+  c.lineJoin = 'miter'; c.lineCap = 'butt';
+  c.lineWidth = 5; c.strokeStyle = T.bg; c.stroke(d);
+  c.lineWidth = 2.2; c.strokeStyle = T.acc; c.stroke(d);
+}
+const BONUS = [0, 8, 5, 6, 3, 3, 3, 5, 3, 0];
+const onArc = (st, sw, a) => { if (Math.abs(sw) >= TAU - 1e-9) return true; let t = sw > 0 ? a - st : st - a; t = ((t % TAU) + TAU) % TAU; return t <= Math.abs(sw) + 1e-9; };
+let stamp = 0, marks = null;
+function nearItems(G, x, y, r) {
+  const g = G.grid, N = g.n, nI = G.sx1.length + G.ax.length;
+  if (!marks || marks.length < nI) marks = new Uint32Array(nI);
+  if (++stamp > 4e9) { marks.fill(0); stamp = 1; }
+  const cl = v => Math.min(N - 1, Math.max(0, v));
+  const i0 = cl(Math.floor((x - r - g.x0) / g.cw)), i1 = cl(Math.floor((x + r - g.x0) / g.cw)), j0 = cl(Math.floor((y - r - g.y0) / g.ch)), j1 = cl(Math.floor((y + r - g.y0) / g.ch));
+  const out = [];
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const c = j * N + i; for (let k = g.start[c]; k < g.start[c + 1]; k++) { const id = g.items[k]; if (marks[id] !== stamp) { marks[id] = stamp; out.push(id); } } }
+  for (const id of g.big) if (marks[id] !== stamp) { marks[id] = stamp; out.push(id); }
+  return out;
+}
+function pick(x, y, R = 26) {
+  const d = S.doc, ox = d.origin[0], oy = d.origin[1], s = S.s, os = S.os;
+  const wx = (x - S.tx) / s + ox, wy = (S.ty - y) / s + oy, raw = { x: wx, y: wy, z: NaN, k: 0, l: -1, r: -1 };
+  if (!os.on) return raw;
+  const on = d.layers.map(l => l.on), wr = R / s;
+  let best = null, bs = Infinity, near = null, nd = Infinity;
+  const take = (px, py, pz, k, l, r = -1) => {
+    const dd = Math.hypot(px - wx, py - wy) * s;
+    if (!(dd <= R)) return;
+    if (k === KIND.NEAR) { if (dd < nd) { nd = dd; near = { x: px, y: py, z: pz, k, l, r }; } return; }
+    const sc = dd - BONUS[k];
+    if (sc < bs) { bs = sc; best = { x: px, y: py, z: pz, k, l, r }; }
+  };
+  const want = [false, os.node, os.end, os.ins, os.cen];
+  const sn = d.snaps;
+  for (let i = 0; i < sn.k.length; i++) {
+    if (!want[sn.k[i]] || !on[sn.l[i]]) continue;
+    if (Math.abs(sn.x[i] - wx) > wr || Math.abs(sn.y[i] - wy) > wr) continue;
+    take(sn.x[i], sn.y[i], sn.z[i], sn.k[i], sn.l[i], sn.r[i]);
+  }
+  const G = d.geo;
+  if (G && G.grid && (os.end || os.mid || os.cen || os.quad || os.int || os.perp || os.near)) {
+    const nS = G.sx1.length, close = [];
+    const A = os.perp && S.mode === 'measure' && S.act === 2 && S.ma ? S.ma : null;
+    const lerp = (a, b, t) => Number.isFinite(a) && Number.isFinite(b) ? a + (b - a) * t : NaN;
+    for (const id of nearItems(G, wx, wy, wr)) {
+      if (id < nS) {
+        const l = G.sl[id]; if (!on[l]) continue;
+        const x1 = G.sx1[id], y1 = G.sy1[id], x2 = G.sx2[id], y2 = G.sy2[id], z1 = G.sz1[id], z2 = G.sz2[id], dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy;
+        const t = L2 ? Math.min(1, Math.max(0, ((wx - x1) * dx + (wy - y1) * dy) / L2)) : 0, nx = x1 + t * dx, ny = y1 + t * dy;
+        if (Math.hypot(nx - wx, ny - wy) > wr) continue;
+        close.push(id);
+        if (G.sf[id]) {
+          if (os.end) { take(x1, y1, z1, KIND.VERTEX, l); take(x2, y2, z2, KIND.VERTEX, l); }
+          if (os.mid) take(x1 + dx / 2, y1 + dy / 2, lerp(z1, z2, 0.5), KIND.MID, l);
+        }
+        if (os.near) take(nx, ny, lerp(z1, z2, t), KIND.NEAR, l);
+        if (A && L2) { const tp = ((A.x - x1) * dx + (A.y - y1) * dy) / L2; if (tp >= -1e-9 && tp <= 1 + 1e-9) take(x1 + tp * dx, y1 + tp * dy, lerp(z1, z2, tp), KIND.PERP, l); }
+      } else {
+        const j = id - nS, l = G.al[j]; if (!on[l]) continue;
+        const cx = G.ax[j], cy = G.ay[j], r = G.ar[j], st = G.as[j], sw = G.aw[j], z = G.az[j], full = Math.abs(sw) >= TAU - 1e-9;
+        const at = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+        if (os.cen) take(cx, cy, z, KIND.CENTER, l);
+        const a = Math.atan2(wy - cy, wx - cx);
+        let np = null;
+        if (onArc(st, sw, a)) np = at(a);
+        else { const e1 = at(st), e2 = at(st + sw); np = Math.hypot(e1[0] - wx, e1[1] - wy) < Math.hypot(e2[0] - wx, e2[1] - wy) ? e1 : e2; }
+        if (Math.hypot(np[0] - wx, np[1] - wy) > wr) continue;
+        close.push(id);
+        if (!full && os.end) { const e1 = at(st), e2 = at(st + sw); take(e1[0], e1[1], z, KIND.VERTEX, l); take(e2[0], e2[1], z, KIND.VERTEX, l); }
+        if (!full && os.mid) { const m = at(st + sw / 2); take(m[0], m[1], z, KIND.MID, l); }
+        if (os.quad) for (let q = 0; q < 4; q++) { const qa = q * Math.PI / 2; if (onArc(st, sw, qa)) { const p = at(qa); take(p[0], p[1], z, KIND.QUAD, l); } }
+        if (os.near) take(np[0], np[1], z, KIND.NEAR, l);
+        if (A) { const pa = Math.atan2(A.y - cy, A.x - cx); for (const b of [pa, pa + Math.PI]) if (onArc(st, sw, b)) { const p = at(b); take(p[0], p[1], z, KIND.PERP, l); } }
+      }
+    }
+    if (os.int && close.length > 1) {
+      const ids = close.slice(0, 160), n = ids.length;
+      for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) for (const pt of crossings(G, ids[p], ids[q], nS)) take(pt[0], pt[1], pt[2], KIND.INT, pt[3]);
+    }
+  }
+  return best || near || raw;
+}
+// intersection points of two snap items (segments and arcs): [x, y, z, layer]
+function crossings(G, i, j, nS) {
+  if (i >= nS && j < nS) { const t = i; i = j; j = t; }
+  const out = [];
+  if (j < nS) {
+    const x1 = G.sx1[i], y1 = G.sy1[i], rx = G.sx2[i] - x1, ry = G.sy2[i] - y1, x3 = G.sx1[j], y3 = G.sy1[j], sx = G.sx2[j] - x3, sy = G.sy2[j] - y3;
+    const den = rx * sy - ry * sx;
+    if (Math.abs(den) <= 1e-12 * Math.hypot(rx, ry) * Math.hypot(sx, sy)) return out;
+    const qx = x3 - x1, qy = y3 - y1, t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den;
+    if (t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) { const z1 = G.sz1[i], z2 = G.sz2[i]; out.push([x1 + t * rx, y1 + t * ry, Number.isFinite(z1) && Number.isFinite(z2) ? z1 + (z2 - z1) * t : NaN, G.sl[i]]); }
+    return out;
+  }
+  const b = j - nS, cx = G.ax[b], cy = G.ay[b], r = G.ar[b];
+  if (i < nS) {
+    const x1 = G.sx1[i], y1 = G.sy1[i], dx = G.sx2[i] - x1, dy = G.sy2[i] - y1, fx = x1 - cx, fy = y1 - cy;
+    const A = dx * dx + dy * dy, B = 2 * (fx * dx + fy * dy), C = fx * fx + fy * fy - r * r, disc = B * B - 4 * A * C;
+    if (!A || disc < 0) return out;
+    const sq = Math.sqrt(disc);
+    for (const t of disc === 0 ? [-B / (2 * A)] : [(-B - sq) / (2 * A), (-B + sq) / (2 * A)]) {
+      if (t < -1e-9 || t > 1 + 1e-9) continue;
+      const px = x1 + t * dx, py = y1 + t * dy;
+      if (onArc(G.as[b], G.aw[b], Math.atan2(py - cy, px - cx))) out.push([px, py, G.az[b], G.sl[i]]);
+    }
+    return out;
+  }
+  const a = i - nS, ax = G.ax[a], ay = G.ay[a], ra = G.ar[a], D = Math.hypot(cx - ax, cy - ay);
+  if (!D || D > ra + r || D < Math.abs(ra - r)) return out;
+  const m = (ra * ra - r * r + D * D) / (2 * D), h = Math.sqrt(Math.max(0, ra * ra - m * m)), ux = (cx - ax) / D, uy = (cy - ay) / D;
+  for (const sg of h ? [1, -1] : [1]) {
+    const px = ax + ux * m - uy * h * sg, py = ay + uy * m + ux * h * sg;
+    if (onArc(G.as[a], G.aw[a], Math.atan2(py - ay, px - ax)) && onArc(G.as[b], G.aw[b], Math.atan2(py - cy, px - cx))) out.push([px, py, G.az[a], G.al[a]]);
+  }
+  return out;
 }
 function nearLabels(p) {
   const d = S.doc, ox = d.origin[0], oy = d.origin[1], out = [];
@@ -464,7 +607,8 @@ function showCard() {
     else if (!S.mb) h = `<div class="ch"><b>Линейка</b>${seg}</div><p class="near">Точка 1: <b>${KIND_NAME[S.ma.k].toLowerCase()}</b>${S.ma.l >= 0 ? ', слой ' + esc(d.layers[S.ma.l].name) : ''}</p>${vals(S.ma)}<p class="near">${S.act === 1 ? 'Уточните первую точку кружком или выберите «Точка 2».' : 'Теперь вторая точка: коснитесь её или тяните кружок.'}</p>`;
     else {
       const m = measureNums(), [ex, ey] = S.axes === 'geo' ? [m.dy, m.dx] : [m.dx, m.dy], [la, lb] = axLab();
-      h = `<div class="ch"><b>Линейка</b>${seg}</div><div class="big"><b>${f3(m.dist)}</b><span>горизонтальное расстояние</span></div><div class="sub">
+      const kn = p => KIND_NAME[p.k].toLowerCase();
+      h = `<div class="ch"><b>Линейка</b>${seg}</div><p class="near">1: <b>${kn(S.ma)}</b> · 2: <b>${kn(S.mb)}</b></p><div class="big"><b>${f3(m.dist)}</b><span>горизонтальное расстояние</span></div><div class="sub">
         <div><i>Δ${la[0]}</i><em>${f3(ex)}</em></div><div><i>Δ${lb[0]}</i><em>${f3(ey)}</em></div>
         <div><i>Дир. угол</i><em>${dms(m.dir)}</em></div>
         ${Number.isFinite(m.dz) ? `<div><i>ΔH</i><em>${f3(m.dz)}</em></div><div><i>Уклон</i><em>${m.slope.toFixed(1)}‰</em></div><div><i>Наклонное</i><em>${f3(m.slant)}</em></div>` : ''}
@@ -514,6 +658,11 @@ function openPanel(kind) {
       <ul class="list" id="ll"></ul><div class="pf">Скрытые слои не рисуются и не участвуют в привязке.</div>`;
     fillLayers();
     $('lf').addEventListener('input', fillLayers);
+  } else if (kind === 'snap') {
+    panel.innerHTML = `<div class="ph"><h2>Привязка</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>
+      <div class="pr"><label class="tgl"><input type="checkbox" id="osOn"${S.os.on ? ' checked' : ''}><span>Привязка включена</span></label><button class="btn" data-act="osdef">По умолчанию</button></div>
+      <ul class="list" id="osl"></ul><div class="pf">Срабатывает ближайший к прицелу маркер. «Ближайшая» уступает остальным режимам. Нормаль строится из первой точки линейки.</div>`;
+    fillOs();
   } else {
     panel.innerHTML = `<div class="ph"><h2>Найти подпись</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>
       <div class="pr"><input id="q" type="search" placeholder="Номер точки или текст" aria-label="Текст для поиска" autocomplete="off"></div>
@@ -522,9 +671,12 @@ function openPanel(kind) {
     fillSearch();
     if (W > 600) $('q').focus();
   }
-  $('tLayers').setAttribute('aria-expanded', kind === 'layers'); $('tFind').setAttribute('aria-expanded', kind === 'find');
+  $('tLayers').setAttribute('aria-expanded', kind === 'layers'); $('tFind').setAttribute('aria-expanded', kind === 'find'); $('tSnap').setAttribute('aria-expanded', kind === 'snap');
 }
-function closePanel() { S.panel = null; panel.hidden = true; panel.innerHTML = ''; $('tLayers').setAttribute('aria-expanded', false); $('tFind').setAttribute('aria-expanded', false); }
+function closePanel() { S.panel = null; panel.hidden = true; panel.innerHTML = ''; $('tLayers').setAttribute('aria-expanded', false); $('tFind').setAttribute('aria-expanded', false); $('tSnap').setAttribute('aria-expanded', false); }
+function fillOs() {
+  $('osl').innerHTML = OSM.map(([key, k, name, desc]) => `<li><label><input type="checkbox" data-os="${key}"${S.os[key] ? ' checked' : ''}${S.os.on ? '' : ' disabled'}><svg class="og" viewBox="0 0 24 24" aria-hidden="true"><path d="${glyphD(k, 12, 12, 6.5)}"/></svg><span>${name}<small>${desc}</small></span></label></li>`).join('');
+}
 function fillLayers() {
   const d = S.doc, q = ($('lf')?.value || '').trim().toLowerCase();
   if (!d) return;
@@ -544,6 +696,7 @@ panel.addEventListener('click', e => {
   const b = e.target.closest('[data-act],[data-t]'); if (!b) return;
   const d = S.doc;
   if (b.dataset.act === 'close') closePanel();
+  else if (b.dataset.act === 'osdef') { Object.assign(S.os, OS_DEF); saveOs(); $('osOn').checked = true; fillOs(); snapUi(); }
   else if (b.dataset.act === 'all' || b.dataset.act === 'none') { for (const L of d.layers) L.on = b.dataset.act === 'all'; S.ver++; fillLayers(); req(); }
   else if (b.dataset.t != null) {
     const t = d.texts[+b.dataset.t];
@@ -554,13 +707,21 @@ panel.addEventListener('click', e => {
     req();
   }
 });
-panel.addEventListener('change', e => { const i = e.target.dataset.i; if (i != null) { S.doc.layers[+i].on = e.target.checked; S.ver++; req(); } });
+panel.addEventListener('change', e => {
+  const t = e.target, i = t.dataset.i;
+  if (i != null) { S.doc.layers[+i].on = t.checked; S.ver++; req(); }
+  if (t.dataset.os) { S.os[t.dataset.os] = t.checked; saveOs(); }
+  if (t.id === 'osOn') { S.os.on = t.checked; saveOs(); fillOs(); snapUi(); }
+});
 addEventListener('keydown', e => { if (e.key === 'Escape' && S.panel) closePanel(); });
 
 // ---------- toolbar ----------
 $('open').addEventListener('click', () => $('file').click());
 $('tFit').addEventListener('click', () => { S.hi = null; fit(); });
 $('tLayers').addEventListener('click', () => openPanel('layers'));
+$('tSnap').addEventListener('click', () => openPanel('snap'));
+const snapUi = () => $('tSnap').classList.toggle('off', !S.os.on);
+snapUi();
 $('tFind').addEventListener('click', () => openPanel('find'));
 $('tMeasure').addEventListener('click', () => {
   S.mode = S.mode === 'measure' ? 'id' : 'measure';

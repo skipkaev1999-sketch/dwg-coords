@@ -98,6 +98,8 @@ export async function handle(msg, post) {
     const tr = [];
     for (const g of out.groups) tr.push(g.d.buffer);
     for (const k of Object.keys(out.snaps)) tr.push(out.snaps[k].buffer);
+    for (const v of Object.values(out.geo)) if (v && v.buffer) tr.push(v.buffer);
+    for (const v of Object.values(out.geo.grid)) if (v && v.buffer) tr.push(v.buffer);
     post({ t: 'done', id: msg.id, out }, tr);
   } catch (e) {
     post({ t: 'error', id: msg.id, msg: String(e && e.message || e).replace(/^Aborted\(\).*$/s, 'чтение прервалось внутри библиотеки') });
