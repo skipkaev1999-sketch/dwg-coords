@@ -1,6 +1,6 @@
 // Offline copy of the app: answer from cache at once, refresh it in the background.
 // The DWG library itself is cached by worker.js (cache "libredwg-web-…").
-const V = 'dwgc-shell-v9';
+const V = 'dwgc-shell-v10';
 const SHELL = ['./', './index.html', './geom.js', './worker.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

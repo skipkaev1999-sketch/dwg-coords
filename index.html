@@ -38,6 +38,11 @@ button{cursor:pointer}
 .doc small{color:var(--house-mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .menub{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 12px;border:1px solid #ffffff2e;border-radius:10px;background:transparent;color:var(--house-ink);font-weight:600;flex:none}
 .menub:hover,.menub[aria-expanded=true]{background:#ffffff1c}
+.menub{position:relative}
+.mdot{position:absolute;top:-7px;right:-7px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--acc);color:#16191c;font-size:13px;font-weight:600;line-height:22px;text-align:center;box-shadow:0 0 0 2px var(--house)}
+.mdot[hidden]{display:none}
+.mi:disabled{opacity:.45;cursor:default}
+.mi:disabled:hover{background:transparent}
 .chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px 0 10px;border:0;border-radius:20px;background:var(--acc);color:#16191c;font-weight:600;flex:none}
 .chip[hidden]{display:none}
 .chip i{font-style:normal;font-size:20px;line-height:1}
@@ -127,7 +132,10 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .lc p{margin:0 0 10px;font-weight:600;font-size:17px}
 .pbar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
 .pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
-.lc small{display:block;margin-top:8px;color:var(--mut);font-size:14px}
+.lc small{display:block;margin-top:8px;color:var(--mut);font-size:14px;overflow-wrap:anywhere}
+.pbar[hidden],.lc .act[hidden]{display:none}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#16191c;font-weight:600}
+.pf .sv{margin:0 0 8px;color:var(--ink);font-size:14px}
 /* Home Screen apps installed with a translucent status bar (iOS 26.1+ blurs it): keep the controls below the blur */
 @media (display-mode:standalone){.bar{padding-top:calc(max(8px,env(safe-area-inset-top)) + min(env(safe-area-inset-top),48px))}}
 @media (max-width:640px){.open span{display:none}.open{padding:0 12px}.bar{gap:8px}.doc b{font-size:16px}}
@@ -145,7 +153,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     <button class="open" id="open" aria-label="Открыть DWG или DXF"><svg class="i" viewBox="0 0 24 24"><path d="M3 6.5h6l2 2h10V19H3z"/></svg><span>Открыть</span></button>
     <div class="doc"><b id="fname">Пример чертежа</b><small id="fmeta">Откройте свой DWG или DXF: файл читается здесь и никуда не отправляется</small></div>
     <button class="chip" id="rulerChip" hidden aria-label="Выйти из линейки"><svg class="i" viewBox="0 0 24 24"><path d="M3 16.5 16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></svg><span>Линейка</span><i aria-hidden="true">×</i></button>
-    <button class="menub" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Меню</span></button>
+    <button class="menub" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Меню</span><b class="mdot" id="mdot" hidden></b></button>
   </header>
   <main id="stage">
     <canvas id="cv" aria-label="Чертёж"></canvas>
@@ -153,7 +161,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     <section id="card" aria-live="polite"><p class="hint">Загружаю пример…</p></section>
     <aside id="panel" hidden></aside>
     <div id="menu" role="menu" aria-label="Меню" hidden></div>
-    <div id="load" hidden><div class="lc"><p id="lmsg">Открываю файл</p><div class="pbar"><i id="lbar"></i></div><small id="lsub"></small></div></div>
+    <div id="load" hidden><div class="lc"><p id="lmsg">Открываю файл</p><div class="pbar"><i id="lbar"></i></div><small id="lsub"></small><div class="act" id="lact" hidden></div></div></div>
   </main>
   <input type="file" id="file" hidden>
   <input type="file" id="mkfile" accept=".csv,.txt,text/csv,text/plain" hidden>
@@ -702,7 +710,7 @@ card.addEventListener('click', e => {
 });
 
 // ---------- stakeout marks: kept on this device per drawing, the DWG itself is never changed ----------
-const MK = { key: '', list: [], show: true, f: 'all' };
+const MK = { key: '', list: [], show: true, f: 'all', savedAt: '', dels: 0 };
 try { MK.show = localStorage.getItem('dwgc.mkshow') !== '0'; } catch (e) { }
 const mkIcon = m => m.t
   ? '<svg class="mkd" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="var(--ok)"/><path d="M6 10.3l2.6 2.6L14 7.6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -717,16 +725,26 @@ const zOk = p => Number.isFinite(p.z) && (p.k === KIND.POINT || p.z !== 0);
 const findMark = p => p ? MK.list.find(m => Math.abs(m.x - p.x) < MK_EPS && Math.abs(m.y - p.y) < MK_EPS) : null;
 function loadMarks() {
   MK.key = 'dwgc.mk:' + (S.doc.sample ? '*sample' : S.doc.name);
-  try { MK.list = JSON.parse(localStorage.getItem(MK.key) || '[]').filter(m => Number.isFinite(m.x) && Number.isFinite(m.y)); } catch (e) { MK.list = []; }
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(MK.key) || 'null'); } catch (e) { }
+  if (Array.isArray(o)) o = { list: o };
+  o = o || {};
+  MK.list = (o.list || []).filter(m => m && Number.isFinite(m.x) && Number.isFinite(m.y));
+  MK.savedAt = o.savedAt || ''; MK.dels = o.dels || 0;
   for (const m of MK.list) if (!Number.isFinite(m.z)) m.z = NaN;
+  badge();
 }
+// what changed since the last saved table: changed marks plus removed ones
+const unsaved = () => MK.list.reduce((n, m) => n + ((m.u || m.t || m.t0 || '') > MK.savedAt), 0) + MK.dels;
+function badge() { const n = MK.list.length || MK.dels ? unsaved() : 0, b = $('mdot'); b.hidden = !n; b.textContent = n > 99 ? '99+' : n; $('menuBtn').setAttribute('aria-label', n ? `Меню, не сохранено в файл: ${n}` : 'Меню'); }
 let persisted = false;
 function saveMarks() {
-  try { if (MK.list.length) localStorage.setItem(MK.key, JSON.stringify(MK.list)); else localStorage.removeItem(MK.key); }
+  if (!MK.list.length) MK.dels = 0;
+  try { if (MK.list.length) localStorage.setItem(MK.key, JSON.stringify({ list: MK.list, savedAt: MK.savedAt, dels: MK.dels })); else localStorage.removeItem(MK.key); }
   catch (e) { alert('Отметка не сохранилась: память браузера недоступна или заполнена. Выгрузите таблицу в «Отметках выноса».'); }
   if (!persisted && MK.list.length) { persisted = true; try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => { }); } catch (e) { } }
   if (S.panel === 'stake') fillMarks();
-  showCard(); req();
+  badge(); showCard(); req();
 }
 function setMark(p, done) {
   if (!p) return;
@@ -738,22 +756,23 @@ function setMark(p, done) {
     MK.list.push(m);
   }
   if (done) m.t = now;
+  m.u = now;
   saveMarks();
 }
-function delMark(p) { const m = findMark(p); if (!m) return; MK.list.splice(MK.list.indexOf(m), 1); saveMarks(); }
+function delMark(p) { const m = findMark(p); if (!m) return; MK.list.splice(MK.list.indexOf(m), 1); MK.dels++; saveMarks(); }
 function undoMark(p) {
   const m = findMark(p); if (!m) return;
   if (!confirm(`Снять отметку «вынесено»${m.n ? ' с точки ' + m.n : ''}? Точка останется в плане выноса.`)) return;
-  m.t = ''; saveMarks();
+  m.t = ''; m.u = new Date().toISOString(); saveMarks();
 }
 function noteMark(p) {
   const m = findMark(p); if (!m) return;
   const s = prompt('Заметка к точке' + (m.n ? ' ' + m.n : ''), m.note || '');
   if (s == null) return;
-  m.note = s.trim().slice(0, 300); saveMarks();
+  m.note = s.trim().slice(0, 300); m.u = new Date().toISOString(); saveMarks();
 }
-function drawMarks(c, s, tx, ty, w, h) {
-  if (!MK.show || !MK.list.length || !S.doc) return;
+function drawMarks(c, s, tx, ty, w, h, all) {
+  if ((!MK.show && !all) || !MK.list.length || !S.doc) return;
   const ox = S.doc.origin[0], oy = S.doc.origin[1], R = 8, rings = [new Path2D(), new Path2D()], badge = new Path2D(), tick = new Path2D();
   let n = 0;
   for (const m of MK.list) {
@@ -783,7 +802,9 @@ function fillMarks() {
   const name = m => { if (m.n) return esc(m.n); const [a, b] = axes(m); return `${f3(a)}; ${f3(b)}`; };
   $('mkl').innerHTML = rows.length ? rows.map(([m, i]) => `<li><button data-mk="${i}">${mkIcon(m)}<span>${name(m)}<small>${m.t ? 'вынесено ' + when(m.t) : 'к выносу'}${m.note ? ' · ' + esc(m.note) : ''}</small></span></button></li>`).join('')
     : `<li class="empty">${L.length ? 'Таких точек нет.' : 'Пока нет отметок. Выберите точку на чертеже и нажмите в карточке снизу «Вынесено» или «К выносу».'}</li>`;
-  for (const b of panel.querySelectorAll('[data-act=csv],[data-act=dxf]')) b.disabled = !L.length;
+  const sb = panel.querySelector('[data-act=mksave]'), n = L.length ? unsaved() : 0;
+  sb.disabled = !L.length; sb.classList.toggle('pri', n > 0);
+  $('mksv').textContent = L.length ? saveHint().replace(/^./, c => c.toUpperCase()) : '';
 }
 function goMark(m) {
   const d = S.doc;
@@ -841,10 +862,183 @@ async function shareFile(name, type, data) {
   const blob = new Blob([data], { type });
   try {
     const file = new File([blob], name, { type });
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
-  } catch (e) { if (e && e.name === 'AbortError') return; }
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return 'shared'; }
+  } catch (e) { if (e && e.name === 'AbortError') return 'cancel'; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  return 'downloaded';
+}
+// the table is the backup: once it is shared or saved, everything up to now counts as saved
+async function saveTable() {
+  if (!MK.list.length) return;
+  const at = new Date().toISOString();
+  if (await shareFile(`${fileBase()} вынос ${ymd()}.csv`, 'text/csv', marksCsv()) === 'cancel') return;
+  MK.savedAt = at; MK.dels = 0; saveMarks();
+}
+function saveHint() {
+  if (!MK.list.length) return 'отметок пока нет';
+  const n = unsaved(), last = MK.savedAt ? 'копия от ' + when(MK.savedAt) : 'копий ещё не было';
+  return n ? `не сохранено в файл: ${n} · ${last}` : `всё сохранено, ${last}`;
+}
+// ---- a prepared file waits behind a button: the share sheet needs a fresh tap after a long preparation ----
+function xShow(msg, sub, pct) {
+  $('load').hidden = false; $('lmsg').textContent = msg; $('lsub').textContent = sub || '';
+  $('lbar').parentNode.hidden = pct == null; if (pct != null) $('lbar').style.width = pct + '%';
+  $('lact').hidden = true; $('lact').innerHTML = '';
+}
+function offer(name, type, data, title, note) {
+  S.offer = { name, type, data };
+  const size = data.length >= 1048576 ? (data.length / 1048576).toFixed(1).replace('.', ',') + ' МБ' : Math.max(1, Math.round(data.length / 1024)) + ' КБ';
+  xShow(title, `${name}, ${size}${note ? '. ' + note : ''}`);
+  $('lact').innerHTML = `<button class="btn pri" data-x="send">${matchMedia('(pointer: coarse)').matches ? 'Сохранить или отправить' : 'Скачать'}</button><button class="btn" data-x="close">Закрыть</button>`;
+  $('lact').hidden = false;
+}
+function xFail(msg) { S.xId = null; xShow('Не получилось', msg); $('lact').innerHTML = '<button class="btn" data-x="close">Закрыть</button>'; $('lact').hidden = false; }
+function xClose() { S.offer = null; S.xId = null; $('load').hidden = true; $('lact').hidden = true; $('lbar').parentNode.hidden = false; }
+$('lact').addEventListener('click', async e => {
+  const b = e.target.closest('[data-x]'); if (!b) return;
+  if (b.dataset.x === 'send' && S.offer) { const o = S.offer; if (await shareFile(o.name, o.type, o.data) === 'cancel') return; }
+  xClose();
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('load').hidden && !$('lact').hidden) xClose(); });
+// ---- the whole drawing with the marks, as DXF: LibreDWG converts it in the worker, the marks go in on their own layers ----
+let xn = 0;
+async function drawingDxf() {
+  const d = S.doc;
+  if (!d.file || !MK.list.length) return;
+  xShow('Готовлю чертёж с отметками', 'Перевожу чертёж в DXF. Большой файл займёт до минуты', 15);
+  let buf;
+  try { buf = await d.file.arrayBuffer(); } catch (e) { xFail('Файл чертежа больше не читается с устройства. Откройте его заново и повторите.'); return; }
+  const h = labelH();
+  const marks = exportOrder().map(m => ({ x: m.x, y: m.y, z: Number.isFinite(m.z) ? m.z : 0, done: !!m.t, t1: m.n || '', t2: m.t ? 'вынесено ' + dt(m.t) : '' }));
+  S.xId = 'x' + (++xn);
+  send({ t: 'mkdxf', id: S.xId, buf, dxf: !/^AC1\d{3}$/.test(d.version || ''), P: { marks, h, r: h * 0.5, layers: ['Вынесено', 'К_выносу'], colors: [3, 5] } });
+}
+// ---- PDF report: A4 pages drawn at 200 dpi, a map of the marked area and the table; every page is a JPEG in the PDF ----
+function reportPdf() {
+  if (!MK.list.length) return;
+  xShow('Готовлю отчёт', 'Схема и таблица точек', 35);
+  setTimeout(() => {
+    try { offer(`${fileBase()} отчёт о выносе ${ymd()}.pdf`, 'application/pdf', buildReport(), 'Отчёт готов'); }
+    catch (e) { xFail('Отчёт не собрался: ' + (e && e.message || e)); }
+  }, 50);
+}
+function buildReport() {
+  const d = S.doc, ox = d.origin[0], oy = d.origin[1], list = exportOrder(), nd = list.filter(m => m.t).length, nowIso = new Date().toISOString();
+  const PW = 1654, PH = 2339, M = 110, CW = PW - 2 * M, INK = '#121518', MUT = '#5a6169', RULE = '#d7dade', OK = '#13793f', PLAN = '#1d4ed8';
+  const F = (w, px) => `${w} ${px}px ${FONT}`;
+  const fitText = (c, t, w) => { t = String(t); if (c.measureText(t).width <= w) return t; let a = 0, b = t.length; while (a < b) { const k = (a + b + 1) >> 1; if (c.measureText(t.slice(0, k) + '…').width <= w) a = k; else b = k - 1; } return t.slice(0, a) + '…'; };
+  const wrap = (c, t, w, max) => {
+    const out = []; let line = '';
+    for (const wd of String(t).split(/\s+/).filter(Boolean)) { const tr = line ? line + ' ' + wd : wd; if (!line || c.measureText(tr).width <= w) line = tr; else { out.push(line); line = wd; } }
+    if (line) out.push(line);
+    if (out.length > max) { out.length = max; out[max - 1] += '…'; }
+    return out.map(l => fitText(c, l, w));
+  };
+  const [la, lb] = axLab();
+  const cols = [['№', 64], ['Имя', 170], [la[0] + (la[1] ? ` (${la[1]})` : ''), 224], [lb[0] + (lb[1] ? ` (${lb[1]})` : ''), 224], [S.axes === 'geo' ? 'H' : 'Z', 140], ['Статус', 150], ['Вынесено', 236], ['Заметка', 0]];
+  cols[7][1] = CW - cols.reduce((a, c) => a + c[1], 0);
+  // layout first, so every page knows how many there are
+  const sc = document.createElement('canvas').getContext('2d'); sc.font = F(400, 26);
+  const LH = 34, HH = 52, top = M + 170, mh = 1150, T1 = top + mh + 110, BOT = PH - M - 40;
+  const rows = list.map((m, i) => { const [a, b] = axes(m), note = m.note ? wrap(sc, m.note, cols[7][1] - 16, 3) : []; return { v: [String(i + 1), m.n || '—', f3(a), f3(b), zOk(m) ? f3(m.z) : '—', m.t ? 'вынесено' : 'к выносу', m.t ? dt(m.t) : '—'], done: !!m.t, note, h: 20 + LH * Math.max(1, note.length) }; });
+  const pages = [[]];
+  let y = T1 + HH;
+  for (const r of rows) { if (y + r.h > BOT) { pages.push([]); y = M + HH; } pages[pages.length - 1].push([r, y]); y += r.h; }
+  const head = (c, y) => {
+    c.fillStyle = '#f3f4f5'; c.fillRect(M, y, CW, HH); c.fillStyle = INK; c.font = F(600, 24);
+    let x = M; for (const [t, w] of cols) { c.fillText(fitText(c, t, w - 16), x + 8, y + 34); x += w; }
+  };
+  const row = (c, r, y) => {
+    let x = M;
+    r.v.forEach((v, j) => { c.font = F(j === 0 || j === 5 ? 600 : 400, 26); c.fillStyle = j === 5 ? (r.done ? OK : PLAN) : INK; c.fillText(fitText(c, v, cols[j][1] - 16), x + 8, y + 40); x += cols[j][1]; });
+    c.font = F(400, 26); c.fillStyle = INK; r.note.forEach((ln, k) => c.fillText(ln, x + 8, y + 40 + k * LH));
+    c.strokeStyle = RULE; c.lineWidth = 1.5; c.beginPath(); c.moveTo(M, y + r.h); c.lineTo(M + CW, y + r.h); c.stroke();
+  };
+  const map = c => {
+    // the area on screen when it already holds every mark, otherwise all the marks with room around them
+    const r = 2, w2 = CW / r, h2 = mh / r, xs = list.map(m => m.x - ox), ys = list.map(m => m.y - oy);
+    let b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const vh = H - cardCover(), v = [-S.tx / S.s, (S.ty - vh) / S.s, (W - S.tx) / S.s, S.ty / S.s];
+    if (b[0] >= v[0] && b[2] <= v[2] && b[1] >= v[1] && b[3] <= v[3]) b = v;
+    else { const lh = labelH(), px = Math.max((b[2] - b[0]) * 0.12, lh * 12), py = Math.max((b[3] - b[1]) * 0.12, lh * 12); b = [b[0] - px, b[1] - py, b[2] + px, b[3] + py]; }
+    const s = Math.min(w2 / Math.max(b[2] - b[0], 1e-9), h2 / Math.max(b[3] - b[1], 1e-9)), tx = w2 / 2 - (b[0] + b[2]) / 2 * s, ty = h2 / 2 + (b[1] + b[3]) / 2 * s;
+    const mc = document.createElement('canvas'); mc.width = CW; mc.height = mh;
+    const x = mc.getContext('2d'), keep = T;
+    T = { ...T, bg: '#ffffff', ink: INK, card: '#ffffff', dark: false }; cache.clear();
+    try {
+      drawScene(x, w2, h2, r, s, tx, ty, false);
+      x.setTransform(r, 0, 0, r, 0, 0);
+      drawMarks(x, s, tx, ty, w2, h2, true);
+      x.font = F(600, 13); x.lineJoin = 'round';
+      list.forEach((m, i) => {
+        const X = (m.x - ox) * s + tx, Y = -(m.y - oy) * s + ty; if (X < 0 || Y < 0 || X > w2 || Y > h2) return;
+        // number above left of the ring: drawings usually write their own labels to the right
+        x.textAlign = 'right'; x.lineWidth = 4; x.strokeStyle = '#fff'; x.strokeText(String(i + 1), X - 10, Y - 9); x.fillStyle = m.t ? OK : PLAN; x.fillText(String(i + 1), X - 10, Y - 9); x.textAlign = 'left';
+      });
+    } finally { T = keep; cache.clear(); }
+    c.drawImage(mc, M, top); mc.width = mc.height = 0;
+    c.strokeStyle = RULE; c.lineWidth = 2; c.strokeRect(M, top, CW, mh);
+  };
+  const legend = (c, y) => {
+    c.lineWidth = 5;
+    c.strokeStyle = '#16a34a'; c.beginPath(); c.arc(M + 18, y - 9, 15, 0, TAU); c.stroke();
+    c.fillStyle = '#16a34a'; c.beginPath(); c.arc(M + 2, y + 7, 11, 0, TAU); c.fill();
+    c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.moveTo(M - 4, y + 7); c.lineTo(M, y + 11); c.lineTo(M + 7, y + 3); c.stroke();
+    c.lineWidth = 5; c.strokeStyle = '#2563eb'; c.beginPath(); c.arc(M + 278, y - 9, 15, 0, TAU); c.stroke();
+    c.font = F(400, 26); c.fillStyle = INK; c.fillText('вынесено', M + 46, y); c.fillText('к выносу', M + 306, y);
+    c.fillStyle = MUT; c.fillText('число у отметки соответствует № в таблице', M + 520, y);
+  };
+  const jpgs = [];
+  pages.forEach((rs, pi) => {
+    const pc = document.createElement('canvas'); pc.width = PW; pc.height = PH;
+    const c = pc.getContext('2d');
+    c.fillStyle = '#fff'; c.fillRect(0, 0, PW, PH); c.textBaseline = 'alphabetic';
+    if (pi === 0) {
+      c.fillStyle = INK; c.font = F(600, 52); c.fillText('Вынос точек в натуру', M, M + 46);
+      c.font = F(500, 32); c.fillText(fitText(c, d.sample ? 'Пример чертежа' : d.name, CW), M, M + 98);
+      c.font = F(400, 28); c.fillStyle = MUT; c.fillText(`Отчёт от ${dt(nowIso)} · вынесено ${nd} · к выносу ${list.length - nd}`, M, M + 142);
+      map(c); legend(c, top + mh + 56);
+    }
+    head(c, pi === 0 ? T1 : M);
+    for (const [r, y] of rs) row(c, r, y);
+    c.font = F(400, 22); c.fillStyle = MUT;
+    c.fillText('Время выноса записано по часам телефона в момент отметки. Координаты в системе чертежа.', M, PH - M + 30);
+    c.textAlign = 'right'; c.fillText(`стр. ${pi + 1} из ${pages.length}`, M + CW, PH - M + 30); c.textAlign = 'left';
+    const b64 = atob(pc.toDataURL('image/jpeg', 0.9).split(',')[1]), jpg = new Uint8Array(b64.length);
+    for (let i = 0; i < b64.length; i++) jpg[i] = b64.charCodeAt(i);
+    jpgs.push(jpg); pc.width = pc.height = 0;
+  });
+  return pdfDoc(jpgs, PW, PH, 'Вынос точек: ' + fileBase());
+}
+// a minimal PDF 1.4: one full-page JPEG per A4 page
+function pdfDoc(jpgs, w, h, title) {
+  const te = new TextEncoder(), chunks = [], offs = [];
+  let len = 0;
+  const put = x => { const b = typeof x === 'string' ? te.encode(x) : x; chunks.push(b); len += b.length; };
+  const obj = (n, body) => { offs[n] = len; put(`${n} 0 obj\n${body}\nendobj\n`); };
+  const hex = t => '<FEFF' + t.split('').map(ch => ch.charCodeAt(0).toString(16).padStart(4, '0')).join('') + '>';
+  const now = new Date(), tz = -now.getTimezoneOffset(), az = Math.abs(tz);
+  const D = `D:${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}${tz >= 0 ? '+' : '-'}${pad2(Math.floor(az / 60))}'${pad2(az % 60)}'`;
+  put('%PDF-1.4\n'); put(new Uint8Array([37, 226, 227, 207, 211, 10]));
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${jpgs.map((_, i) => `${4 + 3 * i} 0 R`).join(' ')}] /Count ${jpgs.length} >>`);
+  obj(3, `<< /Title ${hex(title)} /Producer (dwg-coords) /CreationDate (${D}) >>`);
+  const cs = 'q 595.28 0 0 841.89 0 0 cm /Im0 Do Q';
+  jpgs.forEach((jpg, i) => {
+    const P = 4 + 3 * i;
+    obj(P, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 ${P + 2} 0 R >> >> /Contents ${P + 1} 0 R >>`);
+    obj(P + 1, `<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`);
+    offs[P + 2] = len;
+    put(`${P + 2} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`);
+    put(jpg); put('\nendstream\nendobj\n');
+  });
+  const n = 4 + 3 * jpgs.length, xref = len;
+  put(`xref\n0 ${n}\n0000000000 65535 f \n` + offs.slice(1, n).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join(''));
+  put(`trailer\n<< /Size ${n} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(len);
+  let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out;
 }
 function parseCsv(text) {
   const first = text.split(/\r?\n/, 1)[0], sep = first.includes(';') ? ';' : first.includes('\t') ? '\t' : ',';
@@ -921,11 +1115,12 @@ function importMarks(text) {
       if (t && !m.t) { m.t = t; ch = true; }
       if (p.note && !m.note) { m.note = p.note; ch = true; }
       if (p.n && !m.n) { m.n = p.n; ch = true; }
+      if (ch) m.u = now;
       upd += ch;
       continue;
     }
     m = ex ? { x: ex.x, y: ex.y, z: Number.isFinite(ex.z) ? ex.z : p.z, k: ex.k, ln: ex.l >= 0 ? S.doc.layers[ex.l].name : '' } : { x, y, z: p.z, k: KIND.POINT, ln: '' };
-    Object.assign(m, { n: p.n, t0: now, t, note: p.done && t === now && p.tt ? (p.note ? p.note + '; ' : '') + 'время в файле: ' + p.tt : p.note });
+    Object.assign(m, { n: p.n, t0: now, u: now, t, note: p.done && t === now && p.tt ? (p.note ? p.note + '; ' : '') + 'время в файле: ' + p.tt : p.note });
     MK.list.push(m); add++;
   }
   saveMarks();
@@ -961,7 +1156,7 @@ function openPanel(kind) {
     panel.innerHTML = `<div class="ph"><h2>Отметки выноса</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>
       <div class="pr"><div class="seg" id="mkf" role="group" aria-label="Какие точки показать"></div><label class="tgl"><input type="checkbox" id="mkShow"${MK.show ? ' checked' : ''}><span>Показывать на чертеже</span></label></div>
       <ul class="list" id="mkl"></ul>
-      <div class="pf"><div class="act"><button class="btn" data-act="csv">Таблица</button><button class="btn" data-act="dxf">DXF для AutoCAD</button><button class="btn" data-act="imp">Загрузить</button></div><p id="mkmsg">Отметки хранятся на этом устройстве, чертёж не меняется. Сохраняйте таблицу время от времени: при очистке данных браузера отметки пропадут.</p></div>`;
+      <div class="pf"><p class="sv" id="mksv"></p><div class="act"><button class="btn" data-act="mksave">Сохранить таблицу</button><button class="btn" data-act="imp">Загрузить</button></div><p id="mkmsg">Отметки хранятся на этом устройстве, чертёж не меняется. Отчёт PDF и DXF лежат в меню, в разделе «Разбивка».</p></div>`;
     fillMarks();
   } else {
     panel.innerHTML = `<div class="ph"><h2>Найти подпись</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>
@@ -997,8 +1192,7 @@ panel.addEventListener('click', e => {
   if (b.dataset.act === 'close') closePanel();
   else if (b.dataset.mkf) { MK.f = b.dataset.mkf; fillMarks(); }
   else if (b.dataset.mk != null) { const m = MK.list[+b.dataset.mk]; if (m) goMark(m); }
-  else if (b.dataset.act === 'csv') shareFile(`${fileBase()} вынос ${ymd()}.csv`, 'text/csv', marksCsv());
-  else if (b.dataset.act === 'dxf') shareFile(`${fileBase()} вынос ${ymd()}.dxf`, 'application/dxf', marksDxf());
+  else if (b.dataset.act === 'mksave') saveTable();
   else if (b.dataset.act === 'imp') $('mkfile').click();
   else if (b.dataset.act === 'osdef') { Object.assign(S.os, OS_DEF); saveOs(); $('osOn').checked = true; fillOs(); }
   else if (b.dataset.act === 'all' || b.dataset.act === 'none') { for (const L of d.layers) L.on = b.dataset.act === 'all'; S.ver++; fillLayers(); req(); }
@@ -1041,6 +1235,11 @@ const ICON = {
   magnet: '<path d="M6 3.5v8a6 6 0 0 0 12 0v-8h-4.2v8a1.8 1.8 0 0 1-3.6 0v-8z"/><path d="M6 7.6h4.2M13.8 7.6H18"/>',
   axes: '<path d="M6 19V4M6 19h14M6 4 3.5 7M6 4l2.5 3M20 19l-3-2.5M20 19l-3 2.5"/>',
   folder: '<path d="M3 6.5h6l2 2h10V19H3z"/>',
+  save: '<path d="M5 3.5h11.5L20 7v13.5H5z"/><path d="M8.5 3.5v5h7v-5M8.5 20.5v-6.5h8v6.5"/>',
+  doc: '<path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5M9 12.5h7M9 16.5h7"/>',
+  sheet: '<path d="M3.5 5.5h17v14h-17z"/><path d="M3.5 15l5-4 4 3 3-2 5 4"/><circle cx="15.5" cy="9.5" r="2"/>',
+  pin: '<circle cx="12" cy="12" r="7.5"/><path d="M8.6 12.2l2.4 2.4 4.5-4.8"/>',
+  upload: '<path d="M12 15.5V4M7.5 8.5 12 4l4.5 4.5M4 14.5V20h16v-5.5"/>',
   flag: '<path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 4 2.5 4H6"/>'
 };
 const MENU = [
@@ -1048,7 +1247,12 @@ const MENU = [
     { id: 'measure', icon: 'ruler', label: 'Линейка', hint: () => S.mode === 'measure' ? 'включена, нажмите, чтобы выйти' : 'расстояние, приращения, дирекционный угол', state: () => S.mode === 'measure' ? 'вкл' : '', run: toggleMeasure }
   ]],
   ['Разбивка', [
-    { id: 'stake', icon: 'flag', label: 'Отметки выноса', hint: () => { const n = MK.list.length, d = MK.list.filter(m => m.t).length; return n ? `вынесено ${d}, осталось ${n - d}` : 'какие точки уже вынесены, а какие нет'; }, run: () => openPanel('stake') }
+    { id: 'stake', icon: 'flag', label: 'Отметки выноса', hint: () => { const n = MK.list.length, d = MK.list.filter(m => m.t).length; return n ? `вынесено ${d}, осталось ${n - d}` : 'какие точки уже вынесены, а какие нет'; }, run: () => openPanel('stake') },
+    { id: 'mksave', icon: 'save', label: 'Сохранить таблицу', hint: saveHint, state: () => { const n = MK.list.length ? unsaved() : 0; return n ? String(n) : ''; }, off: () => !MK.list.length, run: saveTable },
+    { id: 'mkpdf', icon: 'doc', label: 'Отчёт PDF', hint: () => 'схема и таблица точек с временем выноса', off: () => !MK.list.length, run: reportPdf },
+    { id: 'mkdwg', icon: 'sheet', label: 'Чертёж с отметками', hint: () => S.doc && S.doc.sample ? 'только для открытого файла, не для примера' : 'весь чертёж в DXF, открывается в AutoCAD', off: () => !MK.list.length || !S.doc || !S.doc.file, run: drawingDxf },
+    { id: 'mkdxf', icon: 'pin', label: 'Только отметки в DXF', hint: () => 'вставить в свой чертёж в AutoCAD', off: () => !MK.list.length, run: () => shareFile(`${fileBase()} вынос ${ymd()}.dxf`, 'application/dxf', marksDxf()) },
+    { id: 'mkload', icon: 'upload', label: 'Загрузить таблицу', hint: () => 'сохранённые отметки или каталог координат', run: () => $('mkfile').click() }
   ]],
   ['Чертёж', [
     { id: 'fit', icon: 'fit', label: 'Показать весь чертёж', hint: () => 'вписать чертёж в экран', run: () => { S.hi = null; fit(); } },
@@ -1067,7 +1271,7 @@ const menu = $('menu'), menuBtn = $('menuBtn');
 function renderMenu() {
   menu.innerHTML = MENU.map(([sec, items]) => `<div class="msec">${sec}</div>` + items.map(it => {
     const st = it.state ? it.state() : '';
-    return `<button class="mi" role="menuitem" data-m="${it.id}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[it.icon]}</svg><span><b>${it.label}</b><small>${esc(it.hint())}</small></span>${st ? `<em>${st}</em>` : ''}</button>`;
+    return `<button class="mi" role="menuitem" data-m="${it.id}"${it.off && it.off() ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[it.icon]}</svg><span><b>${it.label}</b><small>${esc(it.hint())}</small></span>${st ? `<em>${st}</em>` : ''}</button>`;
   }).join('')).join('');
 }
 function openMenu() { closePanel(); renderMenu(); menu.hidden = false; menuBtn.setAttribute('aria-expanded', 'true'); }
@@ -1147,11 +1351,18 @@ cv.addEventListener('dblclick', e => { const q = pos(e); zoomAt(q.x, q.y, 2); re
 // ---------- reading files ----------
 let send = null, inlineMod = null, last = null;
 function onMsg(m) {
+  if (typeof m.id === 'string') {
+    if (m.id !== S.xId) return;
+    if (m.t === 'progress') xShow(m.stage === 'merge' ? 'Добавляю отметки' : 'Перевожу чертёж в DXF', m.stage === 'merge' ? 'Почти готово' : 'Большой файл займёт до минуты', m.stage === 'merge' ? 85 : 45);
+    else if (m.t === 'mkdxf') { S.xId = null; offer(`${fileBase()} с отметками ${ymd()}.dxf`, 'application/dxf', m.data, 'Чертёж с отметками готов', 'Откроется в AutoCAD, там его можно сохранить как DWG'); }
+    else if (m.t === 'error') xFail('Чертёж не перевёлся в DXF: ' + m.msg);
+    return;
+  }
   if (m.t === 'progress') {
     if (m.stage === 'wasm') S.wasm = { got: m.got, total: m.total };
     if (S.busy) loadUi(m);
   } else if (m.t === 'ready') S.wasm = { ready: true };
-  else if (m.t === 'done' && m.id === S.reqId) { $('load').hidden = true; const name = S.busy; S.busy = null; setDoc(m.out, name, false); }
+  else if (m.t === 'done' && m.id === S.reqId) { $('load').hidden = true; const name = S.busy; S.busy = null; setDoc(m.out, name, false); S.doc.file = S.pending; }
   else if (m.t === 'error' && (m.id === S.reqId || m.id == null)) {
     if (!S.busy) return;
     $('load').hidden = true;
@@ -1183,7 +1394,7 @@ function startWorker() {
 }
 async function openFile(file) {
   if (!file) return;
-  closePanel(); S.err = null; S.busy = file.name; S.reqId = (S.reqId || 0) + 1;
+  closePanel(); xClose(); S.err = null; S.busy = file.name; S.pending = file; S.reqId = (S.reqId || 0) + 1;
   showCard(); loadUi({ stage: S.wasm && S.wasm.ready ? 'read' : 'wasm', got: S.wasm?.got || 0, total: S.wasm?.total || 7879352 });
   try {
     const buf = await file.arrayBuffer();

@@ -69,9 +69,133 @@ async function init(post) {
   try { return await loading; } finally { loading = null; }
 }
 
+// ---------- text of a UTF-8 DXF (2007 and later) ----------
+// LibreDWG reads such a file as if it were in the 1251 code page, so «Вынос» arrives as «Р’С‹РЅРѕСЃ».
+// A string whose 1251 bytes form valid UTF-8 is turned back; ordinary Russian text never does, its small letters break UTF-8.
+let W1251 = null;
+export function fixUtf8(root) {
+  if (!W1251) { const d = new TextDecoder('windows-1251'); W1251 = new Map(); for (let b = 128; b < 256; b++) W1251.set(d.decode(new Uint8Array([b])), b); }
+  const dec = new TextDecoder('utf-8', { fatal: true });
+  const fix = s => {
+    if (!/[^\x00-\x7f]/.test(s)) return s;
+    const u = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 128) u[i] = c; else { const b = W1251.get(s[i]); if (b === undefined) return s; u[i] = b; } }
+    try { return dec.decode(u); } catch (e) { return s; }
+  };
+  const seen = new Set(), stack = [root];
+  while (stack.length) {
+    const o = stack.pop();
+    if (!o || typeof o !== 'object' || seen.has(o) || ArrayBuffer.isView(o)) continue;
+    seen.add(o);
+    for (const k in o) { const v = o[k]; if (typeof v === 'string') o[k] = fix(v); else if (v && typeof v === 'object') stack.push(v); }
+  }
+}
+
+// ---------- the whole drawing as DXF with the stakeout marks added on their own layers ----------
+// The file is handled as a byte string so that everything not touched stays byte for byte as LibreDWG wrote it.
+const binStr = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return s; };
+const strBin = s => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+const esc16 = ch => { const c = ch.codePointAt(0); return c > 0xffff ? '?' : '\\U+' + c.toString(16).toUpperCase().padStart(4, '0'); };
+const enc = {
+  utf8: s => binStr(new TextEncoder().encode(s)),
+  cp1251: s => s.replace(/[^\x00-\x7fЁА-яё№°]/gu, esc16).replace(/[^\x00-\x7f]/g, ch => { const c = ch.charCodeAt(0); return String.fromCharCode(c >= 0x410 && c <= 0x44f ? c - 0x350 : c === 0x401 ? 0xa8 : c === 0x451 ? 0xb8 : c === 0x2116 ? 0xb9 : 0xb0); }),
+  ascii: s => s.replace(/[^\x00-\x7f]/gu, esc16)
+};
+const num = v => { v = Number.isFinite(v) ? v : 0; const s = v.toFixed(8).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
+// P: { marks: [{ x, y, z, done, t1, t2 }], h: text height, r: circle radius, layers: [staked, to stake], colors: [aci, aci] }
+export function mergeMarks(bytes, P) {
+  const s = binStr(bytes);
+  const NL = s.indexOf('\r\n') >= 0 ? '\r\n' : '\n';
+  const at = (re, from = 0) => { re.lastIndex = from; return re.exec(s); };
+  const ver = (/\$ACADVER\r?\n *1\r?\n(AC\d{4})/.exec(s) || [])[1] || 'AC1009';
+  const cp = (/\$DWGCODEPAGE\r?\n *3\r?\n([^\r\n]*)/.exec(s) || [])[1] || '';
+  const E = ver >= 'AC1021' ? enc.utf8 : /1251/.test(cp) ? enc.cp1251 : enc.ascii;
+  const seed = /(\$HANDSEED\r?\n *5\r?\n)([0-9A-Fa-f]+)(\r?\n)/.exec(s);
+  const modern = !!seed && ver > 'AC1009';
+  const ent = at(/\n *2\r?\nENTITIES\r?\n/g);
+  if (!ent) throw new Error('в DXF нет раздела объектов');
+  const entEnd = at(/\n *0\r?\nENDSEC\r?\n/g, ent.index + 1);
+  if (!entEnd) throw new Error('раздел объектов в DXF не закрыт');
+  // handles: past every handle in the file, the seed itself included (LibreDWG writes the last used one there)
+  let next = 0;
+  if (modern) {
+    let mx = parseInt(seed[2], 16);
+    const re = /\n *(?:5|105)\r?\n([0-9A-Fa-f]{1,13})\r?\n/g;
+    for (let m; (m = re.exec(s));) { const v = parseInt(m[1], 16); if (v > mx) mx = v; }
+    next = mx + 1;
+  }
+  const H = () => (next++).toString(16).toUpperCase();
+  const out = [];
+  const g = (code, v) => out.push(String(code).padStart(3, ' '), E(String(v)));
+  // the layer table, read pair by pair: its handle, the names already there, plot style and material of layer 0
+  let layIns = -1, layText = '';
+  const lt = at(/\n *0\r?\nTABLE\r?\n *2\r?\nLAYER\r?\n/g);
+  if (lt) {
+    const end = at(/\n *0\r?\nENDTAB\r?\n/g, lt.index + 1);
+    const L = s.slice(lt.index + 1, end.index).split(/\r?\n/), names = new Set();
+    let th = '', l0 = null, cur = null;
+    for (let i = 0; i + 1 < L.length; i += 2) {
+      const c = +L[i], v = L[i + 1];
+      if (c === 0) { cur = v === 'LAYER' ? {} : null; continue; }
+      if (!cur) { if (c === 5 && !th) th = v; continue; }
+      if (c === 2) { names.add(v); if (v === '0') l0 = cur; }
+      cur[c] = v;
+    }
+    for (let k = 0; k < 2; k++) {
+      const name = P.layers[k];
+      if (names.has(E(name))) continue;
+      g(0, 'LAYER');
+      if (modern) { g(5, H()); if (th) g(330, th); g(100, 'AcDbSymbolTableRecord'); g(100, 'AcDbLayerTableRecord'); }
+      g(2, name); g(70, 0); g(62, P.colors[k]); g(6, modern ? 'Continuous' : 'CONTINUOUS');
+      if (modern) { g(370, -3); if (l0 && l0[390]) g(390, l0[390]); if (l0 && l0[347]) g(347, l0[347]); }
+    }
+    layIns = end.index + 1; layText = out.join(NL) + (out.length ? NL : ''); out.length = 0;
+  }
+  // model space owner for the new objects
+  let ms = '';
+  if (modern) {
+    const m = at(/\n *2\r?\n\*Model_Space\r?\n/gi);
+    if (m) { const b = s.lastIndexOf('BLOCK_RECORD', m.index); const h = b >= 0 && /^BLOCK_RECORD\r?\n *5\r?\n([0-9A-Fa-f]+)/.exec(s.slice(b, b + 64)); if (h) ms = h[1]; }
+    if (!ms) throw new Error('в DXF не нашлось пространства модели');
+  }
+  const head = (type, sub, layer) => { g(0, type); if (modern) { g(5, H()); g(330, ms); g(100, 'AcDbEntity'); } g(8, layer); if (modern) g(100, sub); };
+  for (const m of P.marks) {
+    const L = P.layers[m.done ? 0 : 1];
+    head('POINT', 'AcDbPoint', L); g(10, num(m.x)); g(20, num(m.y)); g(30, num(m.z));
+    head('CIRCLE', 'AcDbCircle', L); g(10, num(m.x)); g(20, num(m.y)); g(30, 0); g(40, num(P.r));
+    const text = (str, x, y, h) => { head('TEXT', 'AcDbText', L); g(10, num(x)); g(20, num(y)); g(30, 0); g(40, num(h)); g(1, str.replace(/[\r\n]+/g, ' ')); if (modern) g(100, 'AcDbText'); };
+    if (m.t1) text(m.t1, m.x + P.r * 1.4, m.y + P.r * 0.3, P.h);
+    if (m.t2) text(m.t2, m.x + P.r * 1.4, m.y - P.r * 0.3 - P.h * 0.7, P.h * 0.7);
+  }
+  const entText = out.join(NL) + NL;
+  // splice from the end of the file backwards so earlier offsets stay valid
+  const parts = [];
+  let tail = s.length;
+  const cut = (pos, ins, skip = 0) => { parts.push(s.slice(pos + skip, tail), ins); tail = pos; };
+  cut(entEnd.index + 1, entText);
+  if (layIns >= 0) cut(layIns, layText);
+  if (modern) { const p = seed.index + seed[1].length; cut(p, next.toString(16).toUpperCase(), seed[2].length); }
+  parts.push(s.slice(0, tail));
+  return strBin(parts.reverse().join(''));
+}
+
 export async function handle(msg, post) {
   try {
     if (msg.t === 'init') { await init(post); post({ t: 'ready' }); return; }
+    if (msg.t === 'mkdxf') {
+      let bytes;
+      if (msg.dxf) bytes = new Uint8Array(msg.buf);
+      else {
+        const L = await init(post);
+        post({ t: 'progress', stage: 'todxf', id: msg.id });
+        try { bytes = L.dwg_write_dxf(msg.buf); } catch (e) { lib = null; throw e; }
+        if (!bytes || !bytes.length) throw new Error('библиотека не смогла перевести чертёж в DXF');
+      }
+      post({ t: 'progress', stage: 'merge', id: msg.id });
+      const out = mergeMarks(bytes, msg.P);
+      post({ t: 'mkdxf', id: msg.id, data: out }, [out.buffer]);
+      return;
+    }
     if (msg.t !== 'open') return;
     const L = await init(post);
     post({ t: 'progress', stage: 'parse' });
@@ -91,6 +215,10 @@ export async function handle(msg, post) {
     } catch (e) {
       lib = null; // a WebAssembly abort leaves the module unusable: start fresh next time
       throw e;
+    }
+    if (!isDwg) {
+      const ver = /\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*(AC\d{4})/.exec(new TextDecoder('latin1').decode(new Uint8Array(msg.buf, 0, Math.min(8192, msg.buf.byteLength))));
+      if (ver && ver[1] >= 'AC1021') fixUtf8(db);
     }
     post({ t: 'progress', stage: 'geom' });
     const out = flatten(db);
