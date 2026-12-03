@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Координаты с чертежа</title>
 <meta name="theme-color" content="#16191c">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Координаты">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -30,7 +30,7 @@ body{background:var(--paper);color:var(--ink);font:16px/1.45 var(--font);overflo
 button,input{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-#app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
+#app{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr)}
 .bar{display:flex;align-items:center;gap:10px;background:var(--house);color:var(--house-ink);padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
 .open{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 12px;border:0;border-radius:10px;background:var(--acc);color:#16191c;font-weight:600;flex:none}
 .doc{flex:1;display:grid;line-height:1.2}
