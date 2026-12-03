@@ -17,6 +17,9 @@ const ACI = (() => {
   return t;
 })();
 const norm = c => (c === 0xffffff || c === 0 || c == null) ? INK : c;
+// DWG lineweight index -> 1/100 mm; -1 ByLayer, -2 ByBlock, -3 default
+const LWT = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+const lwOf = v => (v >= 0 && v < 24) ? LWT[v] : v === 29 ? -1 : v === 30 ? -2 : -3;
 
 const mul = (m, n) => [
   m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
@@ -90,7 +93,7 @@ export function flatten(db) {
     const ci = l ? Math.abs(l.colorIndex ?? 7) : 7;
     const rgb = l && l.color > 0 ? norm(l.color) : norm(ACI[ci]);
     li.set(name, layers.length);
-    layers.push({ name, rgb, on: !(l && (l.off || l.frozen || (l.colorIndex ?? 0) < 0)), n: 0 });
+    layers.push({ name, rgb, lw: l ? Math.max(0, lwOf(l.lineweight)) : 0, on: !(l && (l.off || l.frozen || (l.colorIndex ?? 0) < 0)), n: 0 });
     return layers.length - 1;
   };
   for (const l of db.tables?.LAYER?.entries || []) if (!li.has(l.name)) addLayer(l.name, l);
@@ -103,7 +106,7 @@ export function flatten(db) {
   if (!top.length) top = msb?.entities?.length ? msb.entities : db.entities.filter(e => !e.isInPaperSpace);
 
   const G = new Map();
-  const grp = (layer, rgb, kind) => { const k = layer + ':' + rgb + ':' + kind; let g = G.get(k); if (!g) { g = { layer, rgb, kind, d: [] }; G.set(k, g); } return g; };
+  const grp = (layer, rgb, kind, lw = 0) => { const k = layer + ':' + rgb + ':' + kind + ':' + lw; let g = G.get(k); if (!g) { g = { layer, rgb, kind, lw, d: [] }; G.set(k, g); } return g; };
   let budget = 16e6, truncated = false;
   const poly = (g, m, pts, close) => {
     if (pts.length < 4) return;
@@ -140,7 +143,42 @@ export function flatten(db) {
     addText(ocs(m, tb), p.x, p.y, tb.textHeight, tb.rotation || 0, tb.xScale, cleanText(tb.text), ha, va, layer, rgb, 1, q);
   };
   const skipped = {};
+  const polyCCW = (g, m, pts) => {
+    let a = 0;
+    for (let i = 0, n = pts.length; i < n; i += 2) { const j = (i + 2) % n; a += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; }
+    if (a * (m[0] * m[3] - m[1] * m[2]) < 0) { const r = []; for (let i = pts.length - 2; i >= 0; i -= 2) r.push(pts[i], pts[i + 1]); pts = r; }
+    poly(g, m, pts, true);
+  };
+  const unit = (x1, y1, x2, y2) => { const L = Math.hypot(x2 - x1, y2 - y1); return L ? [(x2 - x1) / L, (y2 - y1) / L] : null; };
+  const wideRec = (g, m, v, nseg, W0, W1, closed) => {
+    const n = v.length, info = [];
+    for (let i = 0; i < nseg; i++) {
+      const a = v[i], b = v[(i + 1) % n], h0 = W0(i) / 2, h1 = W1(i) / 2, P = [a.x, a.y];
+      if (a.bulge) bulgeTo(P, a.x, a.y, b.x, b.y, a.bulge); else P.push(b.x, b.y);
+      const k = P.length / 2, Ls = [0];
+      for (let j = 1; j < k; j++) Ls.push(Ls[j - 1] + Math.hypot(P[2 * j] - P[2 * j - 2], P[2 * j + 1] - P[2 * j - 1]));
+      const tot = Ls[k - 1] || 1;
+      if (h0 > 0 || h1 > 0) for (let j = 1; j < k; j++) {
+        const x1 = P[2 * j - 2], y1 = P[2 * j - 1], x2 = P[2 * j], y2 = P[2 * j + 1], u = unit(x1, y1, x2, y2);
+        if (!u) continue;
+        const nx = -u[1], ny = u[0], ha = h0 + (h1 - h0) * Ls[j - 1] / tot, hb = h0 + (h1 - h0) * Ls[j] / tot;
+        polyCCW(g, m, [x1 + nx * ha, y1 + ny * ha, x2 + nx * hb, y2 + ny * hb, x2 - nx * hb, y2 - ny * hb, x1 - nx * ha, y1 - ny * ha]);
+      }
+      info.push({ d0: k > 1 ? unit(P[0], P[1], P[2], P[3]) : null, d1: k > 1 ? unit(P[2 * k - 4], P[2 * k - 3], P[2 * k - 2], P[2 * k - 1]) : null, h0, h1, ex: P[2 * k - 2], ey: P[2 * k - 1] });
+    }
+    for (let i = 0, joins = closed ? nseg : nseg - 1; i < joins; i++) {
+      const s1 = info[i], s2 = info[(i + 1) % nseg], h = Math.min(s1.h1, s2.h0);
+      if (!(h > 0) || !s1.d1 || !s2.d0) continue;
+      const [ax, ay] = s1.d1, [bx, by] = s2.d0, cr = ax * by - ay * bx;
+      if (Math.abs(cr) < 1e-9) continue;
+      const sg = cr > 0 ? -1 : 1, vx = s1.ex, vy = s1.ey, n1x = -ay, n1y = ax, n2x = -by, n2y = bx, dot = n1x * n2x + n1y * n2y;
+      const p1x = vx + sg * n1x * h, p1y = vy + sg * n1y * h, p2x = vx + sg * n2x * h, p2y = vy + sg * n2y * h;
+      if (1 + dot > 0.12) { const q = h / (1 + dot); polyCCW(g, m, [vx, vy, p1x, p1y, vx + sg * (n1x + n2x) * q, vy + sg * (n1y + n2y) * q, p2x, p2y]); }
+      else polyCCW(g, m, [vx, vy, p1x, p1y, p2x, p2y]);
+    }
+  };
   let patBudget = 600000; // pattern segments for the whole drawing
+  const XL = [];
   const PG = []; // one group per pattern hatch, so each can be culled and skipped when too dense
   const Z = (cx, z) => cx.zo + cx.zs * (z || 0);
   // exact geometry for object snaps (Float64, world coordinates): straight segments and true arcs
@@ -177,27 +215,40 @@ export function flatten(db) {
     const ci = e.colorIndex ?? 256;
     const rgb = ci === 256 ? layers[layer].rgb : ci === 0 ? cx.color : (e.color != null && e.color >= 0 ? norm(e.color) : norm(ACI[ci]));
     const m = cx.m, top = cx.depth === 0;
+    let lw = lwOf(e.lineweight ?? 29);
+    if (lw === -1) lw = layers[layer].lw; else if (lw === -2) lw = cx.lw || 0;
+    if (lw < 0) lw = 0;
     if (top) layers[layer].n++;
     switch (t) {
       case 'LINE': {
         const a = e.startPoint, b = e.endPoint;
-        poly(grp(layer, rgb, 0), m, [a.x, a.y, b.x, b.y]);
+        poly(grp(layer, rgb, 0, lw), m, [a.x, a.y, b.x, b.y]);
         if (!cx.dim && !cx.nogeo) segRec(m, a.x, a.y, Z(cx, a.z), b.x, b.y, Z(cx, b.z), layer, 1);
         if (top) { snap(m, a.x, a.y, Z(cx, a.z), KIND.VERTEX, layer, -1, rgb); snap(m, b.x, b.y, Z(cx, b.z), KIND.VERTEX, layer, -1, rgb); }
         break;
       }
       case 'LWPOLYLINE': case 'POLYLINE2D': case 'POLYLINE3D': {
         const is3 = t === 'POLYLINE3D';
-        if (!is3 && (e.flag & 80)) break; // polyface / mesh
+        // LWPOLYLINE keeps DWG flags: 512 closed, 16 has bulges, 32 has widths; POLYLINE2D/3D: 1 closed, 16/64 mesh/polyface
+        if (t === 'POLYLINE2D' && (e.flag & 80)) break;
+        const closedF = t === 'LWPOLYLINE' ? !!(e.flag & 512) : !!closedF;
         const v = (e.vertices || []).filter(p => !(p.flag & 16));
         if (!v.length) break;
         const mm = is3 ? m : ocs(m, e), pts = [v[0].x, v[0].y];
         for (let i = 1; i < v.length; i++) bulgeTo(pts, v[i - 1].x, v[i - 1].y, v[i].x, v[i].y, is3 ? 0 : v[i - 1].bulge);
         const last = v[v.length - 1];
-        if ((e.flag & 1) && v.length > 2) bulgeTo(pts, last.x, last.y, v[0].x, v[0].y, is3 ? 0 : last.bulge);
-        poly(grp(layer, rgb, 0), mm, pts);
+        if (closedF && v.length > 2) bulgeTo(pts, last.x, last.y, v[0].x, v[0].y, is3 ? 0 : last.bulge);
+        poly(grp(layer, rgb, 0, lw), mm, pts);
+        if (!is3) {
+          // wide polylines are drawn filled, as AutoCAD does (arrows, thick outlines)
+          const cw = t === 'LWPOLYLINE' ? (+e.constantWidth || 0) : 0, n = v.length, nseg = closedF && n > 2 ? n : n - 1;
+          const W0 = i => cw || (v[i].startWidth ?? e.startWidth ?? 0) || 0, W1 = i => cw || (v[i].endWidth ?? e.endWidth ?? 0) || 0;
+          let wide = false;
+          for (let i = 0; i < nseg && !wide; i++) wide = W0(i) > 0 || W1(i) > 0;
+          if (wide) wideRec(grp(layer, rgb, 4), mm, v, nseg, W0, W1, closedF && n > 2);
+        }
         if (!cx.dim && !cx.nogeo) {
-          const zz = p => is3 ? Z(cx, p.z) : Z(cx, e.elevation || p.z || 0), n = v.length, segs = (e.flag & 1) && n > 2 ? n : n - 1;
+          const zz = p => is3 ? Z(cx, p.z) : Z(cx, e.elevation || p.z || 0), n = v.length, segs = closedF && n > 2 ? n : n - 1;
           for (let i = 0; i < segs; i++) {
             const p1 = v[i], p2 = v[(i + 1) % n], bl = is3 ? 0 : p1.bulge;
             if (bl) bulgeRec(mm, p1.x, p1.y, p2.x, p2.y, bl, zz(p1), layer);
@@ -211,7 +262,7 @@ export function flatten(db) {
         const mm = ocs(m, e), c = e.center, pts = [];
         if (t === 'CIRCLE') arcPts(pts, c.x, c.y, e.radius, 0, TAU, true);
         else arcPts(pts, c.x, c.y, e.radius, e.startAngle, e.endAngle, true);
-        poly(grp(layer, rgb, 0), mm, pts);
+        poly(grp(layer, rgb, 0, lw), mm, pts);
         if (!cx.dim && !cx.nogeo) {
           let sw = t === 'CIRCLE' ? TAU : e.endAngle - e.startAngle;
           while (sw <= 1e-12) sw += TAU;
@@ -227,7 +278,7 @@ export function flatten(db) {
       case 'ELLIPSE': {
         const c = e.center, M = e.majorAxisEndPoint, nz = e.extrusionDirection && e.extrusionDirection.z < -0.5 ? -1 : 1, pts = [];
         ellPts(pts, c.x, c.y, M.x, M.y, e.axisRatio || 1, e.startAngle || 0, e.endAngle || TAU, nz, true);
-        poly(grp(layer, rgb, 0), m, pts);
+        poly(grp(layer, rgb, 0, lw), m, pts);
         if (!cx.dim && !cx.nogeo) ptsRec(m, pts, Z(cx, c.z), layer);
         if (top) snap(m, c.x, c.y, Z(cx, c.z), KIND.CENTER, layer, -1, rgb);
         break;
@@ -236,7 +287,7 @@ export function flatten(db) {
         const cps = e.controlPoints || [];
         const pts = cps.length >= 2 ? splinePts(cps, e.knots, e.degree, e.weights) : [];
         if (pts.length < 4) for (const p of e.fitPoints || []) pts.push(p.x, p.y);
-        poly(grp(layer, rgb, 0), m, pts);
+        poly(grp(layer, rgb, 0, lw), m, pts);
         if (!cx.dim && !cx.nogeo) ptsRec(m, pts, NaN, layer);
         if (top && pts.length >= 4) { snap(m, pts[0], pts[1], NaN, KIND.VERTEX, layer, -1, rgb); snap(m, pts[pts.length - 2], pts[pts.length - 1], NaN, KIND.VERTEX, layer, -1, rgb); }
         break;
@@ -262,7 +313,7 @@ export function flatten(db) {
         if (b && b.entities && cx.depth < 12 && rows * cols <= 400) {
           const bp = b.basePoint || { x: 0, y: 0, z: 0 };
           const base = mul(mm, mul(Tm(ip.x, ip.y), Rm(e.rotation || 0))), tail = mul(Sm(sx, sy), Tm(-bp.x, -bp.y));
-          const sub = { zo: Z(cx, ip.z) - cx.zs * sz * (bp.z || 0), zs: cx.zs * sz, layer, color: rgb, depth: cx.depth + 1, dim: cx.dim, nogeo: cx.nogeo };
+          const sub = { zo: Z(cx, ip.z) - cx.zs * sz * (bp.z || 0), zs: cx.zs * sz, layer, color: rgb, lw, depth: cx.depth + 1, dim: cx.dim, nogeo: cx.nogeo };
           for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
             sub.m = mul(mul(base, Tm(c * (e.columnSpacing || 0), r * (e.rowSpacing || 0))), tail);
             for (const be of b.entities) if (be.type !== 'ATTDEF') ent(be, sub);
@@ -289,7 +340,7 @@ export function flatten(db) {
       case 'DIMENSION': {
         const b = blocks.get(String(e.name || '').toUpperCase());
         if (b && b.entities && cx.depth < 12) {
-          const sub = { m, zo: cx.zo, zs: cx.zs, layer, color: rgb, depth: cx.depth + 1, dim: true };
+          const sub = { m, zo: cx.zo, zs: cx.zs, layer, color: rgb, lw, depth: cx.depth + 1, dim: true };
           for (const be of b.entities) ent(be, sub);
         }
         break;
@@ -297,7 +348,7 @@ export function flatten(db) {
       case 'ACAD_TABLE': {
         const b = blocksH.get(e.blockRecordHandle);
         if (b && b.entities && cx.depth < 12) {
-          const sub = { m, zo: cx.zo, zs: cx.zs, layer, color: rgb, depth: cx.depth + 1, dim: cx.dim, nogeo: true };
+          const sub = { m, zo: cx.zo, zs: cx.zs, layer, color: rgb, lw, depth: cx.depth + 1, dim: cx.dim, nogeo: true };
           for (const be of b.entities) ent(be, sub);
         }
         break;
@@ -329,17 +380,17 @@ export function flatten(db) {
       case '3DFACE': {
         const cs = [e.corner1, e.corner2, e.corner3, e.corner4 || e.corner3].filter(Boolean), pts = [];
         for (const p of cs) pts.push(p.x, p.y);
-        poly(grp(layer, rgb, 0), m, pts, true);
+        poly(grp(layer, rgb, 0, lw), m, pts, true);
         break;
       }
       case 'LEADER': {
         const pts = [];
         for (const p of e.vertices || []) pts.push(p.x, p.y);
-        poly(grp(layer, rgb, 0), m, pts);
+        poly(grp(layer, rgb, 0, lw), m, pts);
         break;
       }
       case 'MULTILEADER': {
-        const g = grp(layer, rgb, 0);
+        const g = grp(layer, rgb, 0, lw);
         for (const sec of e.leaderSections || []) {
           const lp = sec.lastLeaderLinePoint;
           for (const ll of sec.leaderLines || []) {
@@ -355,6 +406,15 @@ export function flatten(db) {
           const d = e.textDirection, [ha, va] = apAlign(e.textAttachmentPoint);
           addText(m, e.textAnchor.x, e.textAnchor.y, e.textHeight || 2.5, d && (d.x || d.y) ? Math.atan2(d.y, d.x) : (e.textRotation || 0), 1, cleanMText(e.textContent), ha, va, layer, rgb, e.textLineSpacingFactor);
         }
+        break;
+      }
+      case 'XLINE': case 'RAY': {
+        // infinite lines: drawn once the drawing's size is known
+        const p = e.firstPoint, u = e.unitDirection;
+        if (!p || !u) break;
+        const ux = m[0] * u.x + m[2] * u.y, uy = m[1] * u.x + m[3] * u.y, L = Math.hypot(ux, uy);
+        if (!L) break;
+        XL.push({ x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5], z: Z(cx, p.z), dx: ux / L, dy: uy / L, ray: t === 'RAY', layer, rgb, lw, geo: !cx.dim && !cx.nogeo });
         break;
       }
       case 'ATTDEF': case 'VIEWPORT': break;
@@ -405,6 +465,12 @@ export function flatten(db) {
   }
   const box = robustBox(xs, ys);
   const ox = Math.round((box[0] + box[2]) / 2), oy = Math.round((box[1] + box[3]) / 2);
+  const span = 50 * Math.max(box[2] - box[0], box[3] - box[1], 1);
+  for (const q of XL) {
+    const x1 = q.ray ? q.x : q.x - q.dx * span, y1 = q.ray ? q.y : q.y - q.dy * span, x2 = q.x + q.dx * span, y2 = q.y + q.dy * span;
+    grp(q.layer, q.rgb, 0, q.lw).d.push(x1, y1, x2, y2, NaN, NaN);
+    if (q.geo) segRec([1, 0, 0, 1, 0, 0], x1, y1, q.z, x2, y2, q.z, q.layer, 0);
+  }
 
   const groups = [];
   for (const g of [...G.values(), ...PG]) {
@@ -416,7 +482,7 @@ export function flatten(db) {
       f[i] = x; f[i + 1] = y;
       if (x === x) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     }
-    groups.push({ layer: g.layer, rgb: g.rgb, kind: g.kind, d: f, b: [x0, y0, x1, y1], sp: g.sp || 0 });
+    groups.push({ layer: g.layer, rgb: g.rgb, kind: g.kind, lw: g.lw || 0, d: f, b: [x0, y0, x1, y1], sp: g.sp || 0 });
   }
   for (const t of texts) { t.x -= ox; t.y -= oy; }
   const geo = {
@@ -428,7 +494,8 @@ export function flatten(db) {
   return {
     layers, groups, texts, refs, origin: [ox, oy], box: [box[0] - ox, box[1] - oy, box[2] - ox, box[3] - oy],
     snaps: { x: Float64Array.from(SX), y: Float64Array.from(SY), z: Float64Array.from(SZ), k: Uint8Array.from(SK), l: Uint32Array.from(SL), r: Int32Array.from(SR), c: Int32Array.from(SC) },
-    geo, stats: { top: top.length, skipped, truncated, geoFull: geoBudget <= 0 }
+    geo, lwdisplay: !!(db.header && db.header.LWDISPLAY), pd: { mode: +(db.header && db.header.PDMODE) || 0, size: +(db.header && db.header.PDSIZE) || 0 },
+    stats: { top: top.length, skipped, truncated, geoFull: geoBudget <= 0 }
   };
 }
 

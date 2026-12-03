@@ -233,19 +233,36 @@ function drawScene(c, w, h, r, s, tx, ty, lite) {
   const vx0 = -tx / s, vx1 = (w - tx) / s, vy0 = (ty - h) / s, vy1 = ty / s;
   const vis = g => on[g.layer] && g.b[0] <= vx1 && g.b[2] >= vx0 && g.b[1] <= vy1 && g.b[3] >= vy0;
   for (const g of d.groups) if (g.kind === 1 && vis(g)) { c.fillStyle = col(g.rgb); c.fill(g.path, 'evenodd'); }
-  c.lineWidth = (r > 1.5 ? 0.8 : 1) / s; c.lineJoin = 'round'; c.lineCap = 'round';
-  const noPat = lite && d.patPts > 150000;
-  for (const g of d.groups) if ((g.kind === 0 || (g.kind === 3 && !noPat && g.sp * s >= 3)) && vis(g)) { c.strokeStyle = col(g.rgb); c.stroke(g.path); }
+  for (const g of d.groups) if (g.kind === 4 && vis(g)) { c.fillStyle = col(g.rgb); c.fill(g.path, 'nonzero'); }
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  const thin = (r > 1.5 ? 0.8 : 1), noPat = lite && d.patPts > 150000;
+  // lineweights as AutoCAD shows them with LWDISPLAY on: up to 0.25 mm thin, heavier ones wider on screen
+  for (const g of d.groups) if ((g.kind === 0 || (g.kind === 3 && !noPat && g.sp * s >= 3)) && vis(g)) {
+    c.lineWidth = (d.lwdisplay && g.lw > 25 ? Math.min(6, g.lw * 0.07) : thin) / s;
+    c.strokeStyle = col(g.rgb); c.stroke(g.path);
+  }
   c.setTransform(r, 0, 0, r, 0, 0);
-  const sn = d.snaps; let last = '';
-  const ps = Math.max(2, Math.min(5, s * 0.15));
+  // points in the drawing's own style (PDMODE / PDSIZE); small squares when the style is a dot or too small to read
+  const sn = d.snaps, pd = d.pd || { mode: 0, size: 0 }, pm = pd.mode | 0, pb = pm & 31;
+  const pz = Math.min(80, pd.size > 0 ? pd.size * s : pd.size < 0 ? -pd.size / 100 * h : 0.05 * h), hh = pz / 2;
+  const styled = (pb >= 2 || (pm & 96)) && pz >= 5, ps = Math.max(2, Math.min(5, s * 0.15)), paths = new Map();
+  let last = '';
   for (let i = 0; i < sn.k.length; i++) {
     if (sn.k[i] !== KIND.POINT || !on[sn.l[i]]) continue;
-    const X = (sn.x[i] - ox) * s + tx, Y = -(sn.y[i] - oy) * s + ty;
-    if (X < -6 || Y < -6 || X > w + 6 || Y > h + 6) continue;
-    const cc = col(sn.c[i]); if (cc !== last) { c.fillStyle = cc; last = cc; }
-    c.fillRect(X - ps / 2, Y - ps / 2, ps, ps);
+    const X = (sn.x[i] - ox) * s + tx, Y = -(sn.y[i] - oy) * s + ty, m = styled ? hh + 2 : 6;
+    if (X < -m || Y < -m || X > w + m || Y > h + m) continue;
+    const cc = col(sn.c[i]);
+    if (!styled) { if (cc !== last) { c.fillStyle = cc; last = cc; } c.fillRect(X - ps / 2, Y - ps / 2, ps, ps); continue; }
+    let pth = paths.get(cc); if (!pth) { pth = new Path2D(); paths.set(cc, pth); }
+    if (pb === 2) { pth.moveTo(X - hh, Y); pth.lineTo(X + hh, Y); pth.moveTo(X, Y - hh); pth.lineTo(X, Y + hh); }
+    else if (pb === 3) { const q = hh * 0.7071; pth.moveTo(X - q, Y - q); pth.lineTo(X + q, Y + q); pth.moveTo(X - q, Y + q); pth.lineTo(X + q, Y - q); }
+    else if (pb === 4) { pth.moveTo(X, Y); pth.lineTo(X, Y - hh); }
+    else pth.rect(X - 0.75, Y - 0.75, 1.5, 1.5);
+    if (pm & 32) { pth.moveTo(X + hh, Y); pth.arc(X, Y, hh, 0, Math.PI * 2); }
+    if (pm & 64) pth.rect(X - hh, Y - hh, hh * 2, hh * 2);
   }
+  c.lineWidth = 1;
+  for (const [cc, pth] of paths) { c.strokeStyle = cc; c.stroke(pth); }
   if (lite && d.texts.length > 2500) return;
   let lf = '', lc = '';
   for (const t of d.texts) {
@@ -860,9 +877,9 @@ function sampleDb() {
   const V = pts => pts.map(([x, y, b]) => ({ x: E + x, y: N + y, bulge: b || 0 }));
   const txt = (layer, s, x, y, h, ha = 0, va = 0, ci = 256) => add(layer, { type: 'TEXT', colorIndex: ci, text: s, startPoint: { x: E + x, y: N + y }, endPoint: { x: E + x, y: N + y }, textHeight: h, rotation: 0, xScale: 1, halign: ha, valign: va });
   const wall = [[0, 0], [30, 0], [30, 12], [18, 12], [18, 22], [0, 22]];
-  add('Здание', { type: 'LWPOLYLINE', flag: 1, elevation: 0, vertices: V(wall) });
+  add('Здание', { type: 'LWPOLYLINE', flag: 512, elevation: 0, vertices: V(wall) });
   add('Здание', { type: 'HATCH', colorIndex: 8, solidFill: 0, boundaryPaths: [{ vertices: V(wall), hasBulge: false, isClosed: true }], definitionLines: [{ angle: Math.PI / 4, base: { x: 0, y: 0 }, offset: { x: -0.85, y: 0.85 }, dashLengths: [] }] });
-  add('Отмостка', { type: 'LWPOLYLINE', flag: 1, vertices: V([[-1, -1], [31, -1], [31, 13], [19, 13], [19, 23], [-1, 23]]) });
+  add('Отмостка', { type: 'LWPOLYLINE', flag: 512, vertices: V([[-1, -1], [31, -1], [31, 13], [19, 13], [19, 23], [-1, 23]]) });
   [0, 6, 12, 18, 24, 30].forEach((x, i) => {
     add('Оси', { type: 'LINE', startPoint: { x: E + x, y: N - 5.5, z: 0 }, endPoint: { x: E + x, y: N + (x <= 18 ? 26 : 16), z: 0 } });
     add('Оси', { type: 'CIRCLE', center: { x: E + x, y: N - 6.7, z: 0 }, radius: 1.2 });
@@ -892,7 +909,7 @@ function sampleDb() {
     tables: {
       LAYER: { entries: [L('0', 7), L('Здание', 7), L('Отмостка', 8), L('Оси', 1), L('Съёмка', 6), L('Подписи', 3), L('Рельеф', 30), L('Станции', 5)] },
       BLOCK_RECORD: { entries: [{ name: '*Model_Space', handle: 'MS', entities: [] }, { name: 'Станция', handle: 'B1', basePoint: { x: 0, y: 0, z: 0 },
-        entities: [{ type: 'LWPOLYLINE', layer: '0', colorIndex: 0, flag: 1, vertices: [{ x: -0.9, y: -0.6, bulge: 0 }, { x: 0.9, y: -0.6, bulge: 0 }, { x: 0, y: 0.95, bulge: 0 }] },
+        entities: [{ type: 'LWPOLYLINE', layer: '0', colorIndex: 0, flag: 512, vertices: [{ x: -0.9, y: -0.6, bulge: 0 }, { x: 0.9, y: -0.6, bulge: 0 }, { x: 0, y: 0.95, bulge: 0 }] },
           { type: 'CIRCLE', layer: '0', colorIndex: 0, center: { x: 0, y: 0, z: 0 }, radius: 0.12 }] }] }
     },
     entities: ents
