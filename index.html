@@ -21,9 +21,9 @@
    COLOUR graphite #16191c housing, white paper (night #111416), survey orange #ff5b14 for marks and the active tool
    TYPE   IBM Plex Sans Condensed throughout, tabular figures for coordinates
    LAYOUT toolbar on top, drawing fills the rest, readout card bottom-left (full width on a phone), panels slide in on the right or from the bottom */
-:root{--paper:#ffffff;--ink:#121518;--mut:#5a6169;--rule:#d7dade;--card:#ffffff;--soft:#f3f4f5;--house:#16191c;--house-ink:#f2f3f4;--house-mut:#a9b0b7;--acc:#ff5b14;--acc-ink:#b83a06;--font:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;color-scheme:light}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#111416;--ink:#e9ecef;--mut:#9aa3ab;--rule:#2d3338;--card:#1a1e22;--soft:#22272c;--house:#0b0d0f;--acc-ink:#ff8a4c;color-scheme:dark}}
-:root[data-theme=dark]{--paper:#111416;--ink:#e9ecef;--mut:#9aa3ab;--rule:#2d3338;--card:#1a1e22;--soft:#22272c;--house:#0b0d0f;--acc-ink:#ff8a4c;color-scheme:dark}
+:root{--paper:#ffffff;--ink:#121518;--mut:#5a6169;--rule:#d7dade;--card:#ffffff;--soft:#f3f4f5;--house:#16191c;--house-ink:#f2f3f4;--house-mut:#a9b0b7;--acc:#ff5b14;--acc-ink:#b83a06;--ok:#13793f;--plan:#1d4ed8;--font:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#111416;--ink:#e9ecef;--mut:#9aa3ab;--rule:#2d3338;--card:#1a1e22;--soft:#22272c;--house:#0b0d0f;--acc-ink:#ff8a4c;--ok:#3ccb7f;--plan:#7aa2ff;color-scheme:dark}}
+:root[data-theme=dark]{--paper:#111416;--ink:#e9ecef;--mut:#9aa3ab;--rule:#2d3338;--card:#1a1e22;--soft:#22272c;--house:#0b0d0f;--acc-ink:#ff8a4c;--ok:#3ccb7f;--plan:#7aa2ff;color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
 body{background:var(--paper);color:var(--ink);font:16px/1.45 var(--font);overflow:hidden;-webkit-text-size-adjust:100%}
@@ -93,6 +93,19 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--rule);background:var(--soft);font-weight:500}
 .btn:hover{border-color:var(--mut)}
 .btn.ok{border-color:var(--acc);color:var(--acc-ink)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.mkb{display:inline-flex;align-items:center;gap:6px;background:#13793f;border-color:#13793f;color:#fff;font-weight:600}
+.btn.mkb svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.mks{display:flex;align-items:flex-start;gap:10px;margin:8px 0 0;font-size:15px;line-height:1.3}
+.mks b{font-weight:600}
+.mks.done b{color:var(--ok)}
+.mks.todo b{color:var(--plan)}
+.mks small{display:block;color:var(--mut);font-size:14px;overflow-wrap:anywhere}
+.mkd{width:20px;height:20px;flex:none}
+#mkf{margin-left:0}
+.pf .act{margin:0 0 8px}
+.pf .btn{font-size:16px;color:var(--ink)}
+.pf p{margin:0}
 #panel{position:absolute;top:12px;right:max(12px,env(safe-area-inset-right));bottom:12px;width:min(360px,calc(100% - 24px));background:var(--card);border:1px solid var(--rule);border-radius:14px;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;box-shadow:0 6px 18px #0000001f;z-index:3}
 #panel[hidden]{display:none}
 .ph{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 0 16px}
@@ -143,6 +156,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     <div id="load" hidden><div class="lc"><p id="lmsg">Открываю файл</p><div class="pbar"><i id="lbar"></i></div><small id="lsub"></small></div></div>
   </main>
   <input type="file" id="file" hidden>
+  <input type="file" id="mkfile" accept=".csv,.txt,text/csv,text/plain" hidden>
 </div>
 <script type="module">
 import { flatten, KIND, INK } from './geom.js';
@@ -325,6 +339,7 @@ function pill(s, x, y) {
 }
 function overlay() {
   let k = 1;
+  drawMarks(ctx, S.s, S.tx, S.ty, W, H);
   if (S.hi) { const [X, Y] = scr(S.hi); ctx.lineWidth = 2; ctx.strokeStyle = T.acc; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(X, Y, 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
   if (S.mode === 'measure') {
     if (S.ma && S.mb) {
@@ -394,6 +409,7 @@ function drawLoupe() {
   loupe.style.transform = `translate(${cx - LS / 2 - 3}px,${cy - LS / 2 - 3}px)`;
   const s2 = S.s * MAG, tx2 = LS / 2 - (S.tip.x - d.origin[0]) * s2, ty2 = LS / 2 + (S.tip.y - d.origin[1]) * s2, m = LS / 2, c = lctx;
   drawScene(c, LS, LS, dpr, s2, tx2, ty2, false);
+  drawMarks(c, s2, tx2, ty2, LS, LS);
   const p = S.drag ? S.cand : S.last, hit = p && p.k;
   if (hit) glyph(c, (p.x - d.origin[0]) * s2 + tx2, -(p.y - d.origin[1]) * s2 + ty2, p.k, 10);
   c.lineCap = 'round';
@@ -549,6 +565,12 @@ function pick(x, y, R = 26) {
       for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) for (const pt of crossings(G, ids[p], ids[q], nS)) take(pt[0], pt[1], pt[2], KIND.INT, pt[3]);
     }
   }
+  // stakeout marks catch the aim too, so a marked spot is found again even with that snap mode off; a real snap at the same place wins the tie
+  if (MK.show) for (const m of MK.list) {
+    if (Math.abs(m.x - wx) > wr || Math.abs(m.y - wy) > wr) continue;
+    const dd = Math.hypot(m.x - wx, m.y - wy) * s, sc = dd - (m.k > 0 && m.k !== KIND.NEAR ? BONUS[m.k] : 4);
+    if (dd <= R && sc < bs) { bs = sc; best = { x: m.x, y: m.y, z: m.z, k: m.k, l: layerIdx(m.ln), r: -1 }; }
+  }
   return best || near || raw;
 }
 // intersection points of two snap items (segments and arcs): [x, y, z, layer]
@@ -608,11 +630,10 @@ function vals(p) {
   return h + '</div>';
 }
 function layerTag(p) {
-  if (p.l < 0) return '<span class="lay">без привязки, точность зависит от масштаба</span>';
+  if (p.l < 0) return p.k ? '' : '<span class="lay">без привязки, точность зависит от масштаба</span>';
   const L = S.doc.layers[p.l];
   return `<span class="lay"><i class="sw" style="background:${col(L.rgb)}"></i>${esc(L.name)}</span>`;
 }
-const axBtn = () => `<button class="btn" data-act="axes" title="Переключить порядок осей">Оси: ${S.axes === 'geo' ? 'геодезия' : 'AutoCAD'}</button>`;
 function measureNums() {
   const a = S.ma, b = S.mb, dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy);
   const zOk = p => Number.isFinite(p.z) && (p.k === KIND.POINT || p.z !== 0), hasZ = zOk(a) && zOk(b);
@@ -636,7 +657,7 @@ function showCard() {
         <div><i>Δ${la[0]}</i><em>${f3(ex)}</em></div><div><i>Δ${lb[0]}</i><em>${f3(ey)}</em></div>
         <div><i>Дир. угол</i><em>${dms(m.dir)}</em></div>
         ${Number.isFinite(m.dz) ? `<div><i>ΔH</i><em>${f3(m.dz)}</em></div><div><i>Уклон</i><em>${m.slope.toFixed(1)}‰</em></div><div><i>Наклонное</i><em>${f3(m.slant)}</em></div>` : ''}
-      </div><div class="act"><button class="btn" data-act="copy">Копировать</button>${axBtn()}<button class="btn" data-act="clear">Сбросить</button></div>`;
+      </div><div class="act"><button class="btn" data-act="copy">Копировать</button><button class="btn" data-act="clear">Сбросить</button></div>`;
     }
   } else if (S.sel) {
     const p = S.sel;
@@ -649,7 +670,12 @@ function showCard() {
       const nl = nearLabels(p);
       if (nl.length) extra += `<p class="near">Подписи рядом: ${nl.map(s => `<b>${esc(s)}</b>`).join(', ')}</p>`;
     }
-    h = `<div class="ch"><b>${KIND_NAME[p.k]}</b>${layerTag(p)}</div>${vals(p)}${extra}<div class="act"><button class="btn" data-act="copy">Копировать</button>${axBtn()}</div>`;
+    const m = findMark(p), done = `<button class="btn mkb" data-act="mkdone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Вынесено</button>`;
+    const st = m ? `<p class="mks ${m.t ? 'done' : 'todo'}">${mkIcon(m)}<span><b>${m.t ? 'Вынесено' : 'К выносу'}</b>${m.t ? ' ' + when(m.t) : ''}${m.n ? ' · ' + esc(m.n) : ''}${m.note ? `<small>${esc(m.note)}</small>` : ''}</span></p>` : '';
+    const mb = !m ? done + '<button class="btn" data-act="mktodo">К выносу</button>'
+      : !m.t ? done + '<button class="btn" data-act="mkdel">Убрать</button>'
+      : '<button class="btn" data-act="mknote">Заметка</button><button class="btn" data-act="mkundo">Отменить вынос</button>';
+    h = `<div class="ch"><b>${KIND_NAME[p.k]}</b>${layerTag(p)}</div>${vals(p)}${extra}${st}<div class="act">${mb}<button class="btn" data-act="copy">Копировать</button></div>`;
   } else h = `<p class="hint"><b>Коснитесь чертежа рядом с точкой</b>, затем тяните оранжевый кружок: стрелка подведёт прицел точно, а лупа покажет место крупно.</p><p class="fine">DWG читает LibreDWG (libredwg-web 0.9.7, GPL-3.0) прямо на устройстве.</p>`;
   card.innerHTML = h;
 }
@@ -666,10 +692,254 @@ card.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act;
   if (a === 'copy') copy(b);
-  else if (a === 'axes') toggleAxes();
   else if (a === 'clear') { S.ma = S.mb = null; S.act = 1; showCard(); req(); }
   else if (a === 'slot1' || a === 'slot2') { S.act = a === 'slot1' ? 1 : 2; const p = S.act === 1 ? S.ma : S.mb; if (p) S.tip = { x: p.x, y: p.y }; showCard(); req(); }
   else if (a === 'open') $('file').click();
+  else if (a === 'mkdone' || a === 'mktodo') setMark(S.sel, a === 'mkdone');
+  else if (a === 'mkdel') delMark(S.sel);
+  else if (a === 'mkundo') undoMark(S.sel);
+  else if (a === 'mknote') noteMark(S.sel);
+});
+
+// ---------- stakeout marks: kept on this device per drawing, the DWG itself is never changed ----------
+const MK = { key: '', list: [], show: true, f: 'all' };
+try { MK.show = localStorage.getItem('dwgc.mkshow') !== '0'; } catch (e) { }
+const mkIcon = m => m.t
+  ? '<svg class="mkd" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="var(--ok)"/><path d="M6 10.3l2.6 2.6L14 7.6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  : '<svg class="mkd" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="var(--plan)" stroke-width="2.5"/></svg>';
+const pad2 = n => String(n).padStart(2, '0');
+const dt = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const when = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const o = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }; if (d.getFullYear() !== new Date().getFullYear()) o.year = 'numeric'; return d.toLocaleString('ru-RU', o); };
+const layerIdx = name => name ? S.doc.layers.findIndex(L => L.name === name) : -1;
+// exported tables carry 3 decimals, so a mark read back from one is the same point within half a unit of the third place
+const MK_EPS = 6e-4;
+const zOk = p => Number.isFinite(p.z) && (p.k === KIND.POINT || p.z !== 0);
+const findMark = p => p ? MK.list.find(m => Math.abs(m.x - p.x) < MK_EPS && Math.abs(m.y - p.y) < MK_EPS) : null;
+function loadMarks() {
+  MK.key = 'dwgc.mk:' + (S.doc.sample ? '*sample' : S.doc.name);
+  try { MK.list = JSON.parse(localStorage.getItem(MK.key) || '[]').filter(m => Number.isFinite(m.x) && Number.isFinite(m.y)); } catch (e) { MK.list = []; }
+  for (const m of MK.list) if (!Number.isFinite(m.z)) m.z = NaN;
+}
+let persisted = false;
+function saveMarks() {
+  try { if (MK.list.length) localStorage.setItem(MK.key, JSON.stringify(MK.list)); else localStorage.removeItem(MK.key); }
+  catch (e) { alert('Отметка не сохранилась: память браузера недоступна или заполнена. Выгрузите таблицу в «Отметках выноса».'); }
+  if (!persisted && MK.list.length) { persisted = true; try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => { }); } catch (e) { } }
+  if (S.panel === 'stake') fillMarks();
+  showCard(); req();
+}
+function setMark(p, done) {
+  if (!p) return;
+  let m = findMark(p);
+  const now = new Date().toISOString();
+  if (!m) {
+    const nl = p.k === KIND.POINT || p.k === KIND.INSERT || p.k === KIND.VERTEX ? nearLabels(p).filter(s => s.length <= 16 && !s.includes('\n') && !/^[-+]?\d+[.,]\d{2,}$/.test(s)) : [];
+    m = { x: p.x, y: p.y, z: p.z, k: p.k, ln: p.l >= 0 ? S.doc.layers[p.l].name : '', n: nl[0] || '', t0: now, t: '', note: '' };
+    MK.list.push(m);
+  }
+  if (done) m.t = now;
+  saveMarks();
+}
+function delMark(p) { const m = findMark(p); if (!m) return; MK.list.splice(MK.list.indexOf(m), 1); saveMarks(); }
+function undoMark(p) {
+  const m = findMark(p); if (!m) return;
+  if (!confirm(`Снять отметку «вынесено»${m.n ? ' с точки ' + m.n : ''}? Точка останется в плане выноса.`)) return;
+  m.t = ''; saveMarks();
+}
+function noteMark(p) {
+  const m = findMark(p); if (!m) return;
+  const s = prompt('Заметка к точке' + (m.n ? ' ' + m.n : ''), m.note || '');
+  if (s == null) return;
+  m.note = s.trim().slice(0, 300); saveMarks();
+}
+function drawMarks(c, s, tx, ty, w, h) {
+  if (!MK.show || !MK.list.length || !S.doc) return;
+  const ox = S.doc.origin[0], oy = S.doc.origin[1], R = 8, rings = [new Path2D(), new Path2D()], badge = new Path2D(), tick = new Path2D();
+  let n = 0;
+  for (const m of MK.list) {
+    const X = (m.x - ox) * s + tx, Y = -(m.y - oy) * s + ty;
+    if (X < -20 || Y < -20 || X > w + 20 || Y > h + 20) continue;
+    n++;
+    rings[m.t ? 1 : 0].moveTo(X + R, Y); rings[m.t ? 1 : 0].arc(X, Y, R, 0, TAU);
+    // a check badge below left of the ring, clear of the point itself and of labels usually written to the right
+    if (m.t) { const bx = X - 8, by = Y + 8; badge.moveTo(bx + 6.5, by); badge.arc(bx, by, 6.5, 0, TAU); tick.moveTo(bx - 3, by + 0.2); tick.lineTo(bx - 0.9, by + 2.4); tick.lineTo(bx + 3.2, by - 2.2); }
+  }
+  if (!n) return;
+  const MKC = T.dark ? ['#6f9bff', '#33c56f'] : ['#2563eb', '#16a34a']; // to stake, staked
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  c.lineWidth = 6; c.strokeStyle = T.bg; c.stroke(rings[0]); c.stroke(rings[1]);
+  for (const i of [0, 1]) { c.lineWidth = 2.6; c.strokeStyle = MKC[i]; c.stroke(rings[i]); }
+  c.lineWidth = 3; c.strokeStyle = T.bg; c.stroke(badge); c.fillStyle = MKC[1]; c.fill(badge);
+  c.lineWidth = 1.8; c.strokeStyle = '#fff'; c.stroke(tick);
+}
+// ---- the list, export and import ----
+const byName = (a, b) => (a.n || '￿').localeCompare(b.n || '￿', 'ru', { numeric: true });
+function fillMarks() {
+  const L = MK.list, nd = L.filter(m => m.t).length, nt = L.length - nd;
+  $('mkf').innerHTML = [['all', 'Все', L.length], ['todo', 'Осталось', nt], ['done', 'Вынесено', nd]].map(([k, s, n]) => `<button data-mkf="${k}" aria-pressed="${MK.f === k}">${s} ${n}</button>`).join('');
+  const rows = L.map((m, i) => [m, i]).filter(([m]) => MK.f === 'all' || (MK.f === 'done') === !!m.t);
+  // what is left first, then the latest staked
+  rows.sort(([a], [b]) => (!b.t - !a.t) || (a.t ? b.t.localeCompare(a.t) : byName(a, b)));
+  const name = m => { if (m.n) return esc(m.n); const [a, b] = axes(m); return `${f3(a)}; ${f3(b)}`; };
+  $('mkl').innerHTML = rows.length ? rows.map(([m, i]) => `<li><button data-mk="${i}">${mkIcon(m)}<span>${name(m)}<small>${m.t ? 'вынесено ' + when(m.t) : 'к выносу'}${m.note ? ' · ' + esc(m.note) : ''}</small></span></button></li>`).join('')
+    : `<li class="empty">${L.length ? 'Таких точек нет.' : 'Пока нет отметок. Выберите точку на чертеже и нажмите в карточке снизу «Вынесено» или «К выносу».'}</li>`;
+  for (const b of panel.querySelectorAll('[data-act=csv],[data-act=dxf]')) b.disabled = !L.length;
+}
+function goMark(m) {
+  const d = S.doc;
+  if (S.mode === 'measure') toggleMeasure();
+  S.s = Math.max(S.s, 26 / labelH());
+  S.sel = { x: m.x, y: m.y, z: m.z, k: m.k, l: layerIdx(m.ln), r: -1 }; S.last = S.sel; S.tip = { x: m.x, y: m.y }; S.hi = null;
+  if (W <= 600) closePanel();
+  showCard();
+  S.tx = W / 2 - (m.x - d.origin[0]) * S.s; S.ty = (H - cardCover()) / 2 + (m.y - d.origin[1]) * S.s;
+  S.anim = performance.now(); req();
+}
+// a typical label height of the drawing: zoom for a found mark and text size in the exported DXF
+function labelH() {
+  const d = S.doc; if (d.lh) return d.lh;
+  const hs = d.texts.filter(t => t.q && t.h > 0).map(t => t.h).sort((a, b) => a - b);
+  return d.lh = hs.length ? hs[hs.length >> 1] : Math.max(d.box[2] - d.box[0], d.box[3] - d.box[1], 1) / 300;
+}
+const fileBase = () => S.doc.sample ? 'Пример' : S.doc.name.replace(/\.(dwg|dxf)$/i, '');
+const ymd = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+// staked first in the order they were staked, then what is left by name
+const exportOrder = () => [...MK.list].sort((a, b) => (!a.t - !b.t) || (a.t ? a.t.localeCompare(b.t) : byName(a, b)));
+function marksCsv() {
+  const [la, lb] = axLab(), c = v => Number.isFinite(v) ? v.toFixed(3).replace('.', ',') : '';
+  const q = s => /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  const head = ['Имя', la[1] ? `${la[0]} (${la[1]})` : la[0], lb[1] ? `${lb[0]} (${lb[1]})` : lb[0], S.axes === 'geo' ? 'H' : 'Z', 'Статус', 'Вынесено', 'Заметка'];
+  const rows = exportOrder().map(m => { const [a, b] = axes(m); return [m.n, c(a), c(b), zOk(m) ? c(m.z) : '', m.t ? 'вынесено' : 'к выносу', m.t ? dt(m.t) : '', m.note]; });
+  return '﻿' + [head, ...rows].map(r => r.map(v => q(String(v ?? ''))).join(';')).join('\r\n') + '\r\n';
+}
+// DXF R12 in code page 1251: AutoCAD opens it as is; anything outside the code page goes as \U+XXXX
+function cp1251(s) {
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); out[i] = c < 128 ? c : c >= 0x410 && c <= 0x44f ? c - 0x350 : c === 0x401 ? 0xa8 : c === 0x451 ? 0xb8 : c === 0x2116 ? 0xb9 : c === 0xb0 ? 0xb0 : 0x3f; }
+  return out;
+}
+const dxfText = s => String(s).replace(/[\r\n\t]+/g, ' ').replace(/[^\x20-\x7eЁА-яё№°]/gu, ch => { const c = ch.codePointAt(0); return c > 0xffff ? '?' : '\\U+' + c.toString(16).toUpperCase().padStart(4, '0'); });
+function marksDxf() {
+  const h = labelH(), r = h * 0.5, out = [], fx = v => (Number.isFinite(v) ? v : 0).toFixed(6);
+  const g = (...kv) => { for (let i = 0; i < kv.length; i += 2) out.push(String(kv[i]), String(kv[i + 1])); };
+  const LD = 'Вынесено', LT = 'К_выносу';
+  g(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$DWGCODEPAGE', 3, 'ANSI_1251', 0, 'ENDSEC');
+  g(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 2, 0, 'LAYER', 2, LD, 70, 0, 62, 3, 6, 'CONTINUOUS', 0, 'LAYER', 2, LT, 70, 0, 62, 5, 6, 'CONTINUOUS', 0, 'ENDTAB', 0, 'ENDSEC');
+  g(0, 'SECTION', 2, 'ENTITIES');
+  for (const m of exportOrder()) {
+    const L = m.t ? LD : LT;
+    g(0, 'POINT', 8, L, 10, fx(m.x), 20, fx(m.y), 30, fx(m.z));
+    g(0, 'CIRCLE', 8, L, 10, fx(m.x), 20, fx(m.y), 30, fx(0), 40, fx(r));
+    if (m.n) g(0, 'TEXT', 8, L, 10, fx(m.x + r * 1.4), 20, fx(m.y + r * 0.3), 30, fx(0), 40, fx(h), 1, dxfText(m.n));
+    if (m.t) g(0, 'TEXT', 8, L, 10, fx(m.x + r * 1.4), 20, fx(m.y - r * 0.3 - h * 0.7), 30, fx(0), 40, fx(h * 0.7), 1, dxfText('вынесено ' + dt(m.t)));
+  }
+  g(0, 'ENDSEC', 0, 'EOF');
+  return cp1251(out.join('\r\n') + '\r\n');
+}
+// the phone's share sheet (Files, messengers, mail) where there is one, a plain download elsewhere
+async function shareFile(name, type, data) {
+  const blob = new Blob([data], { type });
+  try {
+    const file = new File([blob], name, { type });
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function parseCsv(text) {
+  const first = text.split(/\r?\n/, 1)[0], sep = first.includes(';') ? ';' : first.includes('\t') ? '\t' : ',';
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return { rows: rows.filter(r => r.some(v => v.trim())), sep };
+}
+// the exact drawing point a read-back coordinate stands for: a snap point or a line end within the tolerance
+function exactAt(x, y) {
+  const d = S.doc, sn = d.snaps;
+  for (let i = 0; i < sn.k.length; i++) if (Math.abs(sn.x[i] - x) < MK_EPS && Math.abs(sn.y[i] - y) < MK_EPS) return { x: sn.x[i], y: sn.y[i], z: sn.z[i], k: sn.k[i], l: sn.l[i] };
+  const G = d.geo; if (!G || !G.grid) return null;
+  const nS = G.sx1.length;
+  for (const id of nearItems(G, x, y, MK_EPS)) if (id < nS) for (const e of [1, 2]) {
+    const px = G['sx' + e][id], py = G['sy' + e][id];
+    if (Math.abs(px - x) < MK_EPS && Math.abs(py - y) < MK_EPS) return { x: px, y: py, z: G['sz' + e][id], k: KIND.VERTEX, l: G.sl[id] };
+  }
+  return null;
+}
+function importMarks(text) {
+  const { rows, sep } = parseCsv(text.replace(/^﻿/, ''));
+  const nv = s => { s = String(s ?? '').trim().replace(/[\s ]/g, ''); if (sep !== ',') s = s.replace(',', '.'); return s === '' ? NaN : Number(s); };
+  if (!rows.length) return 'В файле нет строк.';
+  const h0 = rows[0].map(v => v.trim().toLowerCase()), isHead = h0.filter(v => Number.isFinite(nv(v))).length < 2;
+  const collect = (ci, body) => {
+    const pts = []; let skip = 0;
+    for (const r of body) {
+      const a = nv(r[ci.a]), b = nv(r[ci.b]);
+      if (!Number.isFinite(a) || !Number.isFinite(b)) { skip++; continue; }
+      const st = ci.st >= 0 ? String(r[ci.st] || '').trim().toLowerCase() : '', tt = ci.t >= 0 ? String(r[ci.t] || '').trim() : '';
+      pts.push({ a, b, z: ci.z >= 0 ? nv(r[ci.z]) : NaN, n: ci.n >= 0 ? String(r[ci.n] || '').trim().slice(0, 40) : '', done: ci.st >= 0 ? /^(вынес|done|да$|\+$|1$)/.test(st) : !!tt, tt, note: ci.note >= 0 ? String(r[ci.note] || '').trim().slice(0, 300) : '' });
+    }
+    return { pts, skip };
+  };
+  // which column is north is decided by the header, otherwise by which way round the points fall on the drawing
+  const bx = S.doc.box, ox = S.doc.origin[0], oy = S.doc.origin[1], mx = (bx[2] - bx[0]) * 0.5, my = (bx[3] - bx[1]) * 0.5;
+  const inside = (x, y) => (x -= ox, y -= oy, x >= bx[0] - mx && x <= bx[2] + mx && y >= bx[1] - my && y <= bx[3] + my);
+  const cnt = (pts, geo) => pts.filter(p => geo ? inside(p.b, p.a) : inside(p.a, p.b)).length;
+  let got, order = '';
+  if (isHead) {
+    const fd = re => h0.findIndex(v => re.test(v));
+    const ci = { n: fd(/имя|номер|№|name|точк/), a: fd(/^x/), b: fd(/^y/), z: fd(/^(z|h)\b|^(z|h)$|высот|отметк/), st: fd(/статус|status/), t: fd(/^вынесен|дата|done|date/), note: fd(/замет|примеч|note|comment/) };
+    if (ci.a < 0 || ci.b < 0) return 'Не нашёл столбцы X и Y. Нужна таблица со столбцами Имя; X; Y; Z, как её выгружает это приложение.';
+    if (/север|north/.test(h0[ci.a])) order = 'geo'; else if (/восток|east/.test(h0[ci.a])) order = 'cad';
+    got = collect(ci, rows.slice(1));
+  } else {
+    // no header: «name; X; Y; Z» or «X; Y; Z», whichever puts more points on the drawing
+    const none = { st: -1, t: -1, note: -1 };
+    const A = collect({ ...none, n: 0, a: 1, b: 2, z: 3 }, rows), B = collect({ ...none, n: -1, a: 0, b: 1, z: 2 }, rows);
+    const sa = Math.max(cnt(A.pts, true), cnt(A.pts, false)), sb = Math.max(cnt(B.pts, true), cnt(B.pts, false));
+    got = sa > sb || (sa === sb && !Number.isFinite(nv(h0[0]))) ? A : B;
+  }
+  const { pts, skip } = got;
+  if (!pts.length) return 'В файле не нашлось строк с координатами.';
+  if (!order) { const g = cnt(pts, true), c = cnt(pts, false); order = g > c ? 'geo' : c > g ? 'cad' : S.axes; }
+  const geo = order === 'geo', nIn = cnt(pts, geo);
+  const parseT = s => { const m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/); if (m) { const d = new Date(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)); if (!isNaN(d)) return d.toISOString(); } const d = new Date(s); return s && !isNaN(d) ? d.toISOString() : ''; };
+  const now = new Date().toISOString();
+  let add = 0, upd = 0;
+  for (const p of pts) {
+    const x = geo ? p.b : p.a, y = geo ? p.a : p.b, ex = exactAt(x, y);
+    const t = p.done ? parseT(p.tt) || now : '';
+    let m = findMark(ex || { x, y });
+    if (m) {
+      let ch = false;
+      if (t && !m.t) { m.t = t; ch = true; }
+      if (p.note && !m.note) { m.note = p.note; ch = true; }
+      if (p.n && !m.n) { m.n = p.n; ch = true; }
+      upd += ch;
+      continue;
+    }
+    m = ex ? { x: ex.x, y: ex.y, z: Number.isFinite(ex.z) ? ex.z : p.z, k: ex.k, ln: ex.l >= 0 ? S.doc.layers[ex.l].name : '' } : { x, y, z: p.z, k: KIND.POINT, ln: '' };
+    Object.assign(m, { n: p.n, t0: now, t, note: p.done && t === now && p.tt ? (p.note ? p.note + '; ' : '') + 'время в файле: ' + p.tt : p.note });
+    MK.list.push(m); add++;
+  }
+  saveMarks();
+  return `Добавлено ${add}, обновлено ${upd}` + (skip ? `, пропущено строк без координат ${skip}` : '') + '.' + (nIn < pts.length ? ` ${nIn ? 'Вне чертежа ' + (pts.length - nIn) + ' из ' + pts.length : 'Ни одна точка не попала на чертёж: проверьте, тот ли это файл'}.` : '');
+}
+$('mkfile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f || !S.doc) return;
+  let text;
+  try { const buf = await f.arrayBuffer(); try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (er) { text = new TextDecoder('windows-1251').decode(buf); } }
+  catch (er) { text = null; }
+  const msg = text == null ? 'Файл не прочитался.' : importMarks(text);
+  if (S.panel !== 'stake') openPanel('stake');
+  $('mkmsg').textContent = msg;
 });
 
 // ---------- panels ----------
@@ -687,6 +957,12 @@ function openPanel(kind) {
       <div class="pr"><label class="tgl"><input type="checkbox" id="osOn"${S.os.on ? ' checked' : ''}><span>Привязка включена</span></label><button class="btn" data-act="osdef">По умолчанию</button></div>
       <ul class="list" id="osl"></ul><div class="pf">Срабатывает ближайший к прицелу маркер. «Ближайшая» уступает остальным режимам. Нормаль строится из первой точки линейки.</div>`;
     fillOs();
+  } else if (kind === 'stake') {
+    panel.innerHTML = `<div class="ph"><h2>Отметки выноса</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>
+      <div class="pr"><div class="seg" id="mkf" role="group" aria-label="Какие точки показать"></div><label class="tgl"><input type="checkbox" id="mkShow"${MK.show ? ' checked' : ''}><span>Показывать на чертеже</span></label></div>
+      <ul class="list" id="mkl"></ul>
+      <div class="pf"><div class="act"><button class="btn" data-act="csv">Таблица</button><button class="btn" data-act="dxf">DXF для AutoCAD</button><button class="btn" data-act="imp">Загрузить</button></div><p id="mkmsg">Отметки хранятся на этом устройстве, чертёж не меняется. Сохраняйте таблицу время от времени: при очистке данных браузера отметки пропадут.</p></div>`;
+    fillMarks();
   } else {
     panel.innerHTML = `<div class="ph"><h2>Найти подпись</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>
       <div class="pr"><input id="q" type="search" placeholder="Номер точки или текст" aria-label="Текст для поиска" autocomplete="off"></div>
@@ -716,9 +992,14 @@ function fillSearch() {
   $('res').innerHTML = hits.length ? hits.slice(0, 80).map(([, , i]) => { const t = d.texts[i]; return `<li><button data-t="${i}"><span>${esc(t.s.replace(/\n/g, ' '))}</span><em>${esc(d.layers[t.l].name)}</em></button></li>`; }).join('') + (hits.length > 80 ? `<li class="empty">и ещё ${num(hits.length - 80)}</li>` : '') : '<li class="empty">Ничего не найдено</li>';
 }
 panel.addEventListener('click', e => {
-  const b = e.target.closest('[data-act],[data-t]'); if (!b) return;
+  const b = e.target.closest('[data-act],[data-t],[data-mk],[data-mkf]'); if (!b) return;
   const d = S.doc;
   if (b.dataset.act === 'close') closePanel();
+  else if (b.dataset.mkf) { MK.f = b.dataset.mkf; fillMarks(); }
+  else if (b.dataset.mk != null) { const m = MK.list[+b.dataset.mk]; if (m) goMark(m); }
+  else if (b.dataset.act === 'csv') shareFile(`${fileBase()} вынос ${ymd()}.csv`, 'text/csv', marksCsv());
+  else if (b.dataset.act === 'dxf') shareFile(`${fileBase()} вынос ${ymd()}.dxf`, 'application/dxf', marksDxf());
+  else if (b.dataset.act === 'imp') $('mkfile').click();
   else if (b.dataset.act === 'osdef') { Object.assign(S.os, OS_DEF); saveOs(); $('osOn').checked = true; fillOs(); }
   else if (b.dataset.act === 'all' || b.dataset.act === 'none') { for (const L of d.layers) L.on = b.dataset.act === 'all'; S.ver++; fillLayers(); req(); }
   else if (b.dataset.t != null) {
@@ -735,6 +1016,7 @@ panel.addEventListener('change', e => {
   if (i != null) { S.doc.layers[+i].on = t.checked; S.ver++; req(); }
   if (t.dataset.os) { S.os[t.dataset.os] = t.checked; saveOs(); }
   if (t.id === 'osOn') { S.os.on = t.checked; saveOs(); fillOs(); }
+  if (t.id === 'mkShow') { MK.show = t.checked; try { localStorage.setItem('dwgc.mkshow', MK.show ? '1' : '0'); } catch (er) { } req(); }
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && S.panel) closePanel(); });
 
@@ -758,11 +1040,15 @@ const ICON = {
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
   magnet: '<path d="M6 3.5v8a6 6 0 0 0 12 0v-8h-4.2v8a1.8 1.8 0 0 1-3.6 0v-8z"/><path d="M6 7.6h4.2M13.8 7.6H18"/>',
   axes: '<path d="M6 19V4M6 19h14M6 4 3.5 7M6 4l2.5 3M20 19l-3-2.5M20 19l-3 2.5"/>',
-  folder: '<path d="M3 6.5h6l2 2h10V19H3z"/>'
+  folder: '<path d="M3 6.5h6l2 2h10V19H3z"/>',
+  flag: '<path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 4 2.5 4H6"/>'
 };
 const MENU = [
   ['Измерения', [
     { id: 'measure', icon: 'ruler', label: 'Линейка', hint: () => S.mode === 'measure' ? 'включена, нажмите, чтобы выйти' : 'расстояние, приращения, дирекционный угол', state: () => S.mode === 'measure' ? 'вкл' : '', run: toggleMeasure }
+  ]],
+  ['Разбивка', [
+    { id: 'stake', icon: 'flag', label: 'Отметки выноса', hint: () => { const n = MK.list.length, d = MK.list.filter(m => m.t).length; return n ? `вынесено ${d}, осталось ${n - d}` : 'какие точки уже вынесены, а какие нет'; }, run: () => openPanel('stake') }
   ]],
   ['Чертёж', [
     { id: 'fit', icon: 'fit', label: 'Показать весь чертёж', hint: () => 'вписать чертёж в экран', run: () => { S.hi = null; fit(); } },
@@ -917,6 +1203,7 @@ function setDoc(out, name, sample) {
   }
   S.doc = { ...out, name, sample, patPts: out.groups.reduce((n, g) => n + (g.kind === 3 ? g.d.length / 2 : 0), 0) };
   S.sel = S.ma = S.mb = S.hi = S.tip = S.cand = S.drag = null; S.err = null; S.act = 1; S.ver++;
+  loadMarks();
   header(); showCard(); fit();
 }
 
