@@ -21,9 +21,9 @@
    COLOUR graphite #16191c housing, white paper (night #111416), survey orange #ff5b14 for marks and the active tool
    TYPE   IBM Plex Sans Condensed throughout, tabular figures for coordinates
    LAYOUT toolbar on top, drawing fills the rest, readout card bottom-left (full width on a phone), panels slide in on the right or from the bottom */
-:root{--paper:#ffffff;--ink:#121518;--mut:#5a6169;--rule:#d7dade;--card:#ffffff;--soft:#f3f4f5;--house:#16191c;--house-ink:#f2f3f4;--house-mut:#a9b0b7;--acc:#ff5b14;--acc-ink:#b83a06;--ok:#13793f;--plan:#1d4ed8;--font:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;color-scheme:light}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#111416;--ink:#e9ecef;--mut:#9aa3ab;--rule:#2d3338;--card:#1a1e22;--soft:#22272c;--house:#0b0d0f;--acc-ink:#ff8a4c;--ok:#3ccb7f;--plan:#7aa2ff;color-scheme:dark}}
-:root[data-theme=dark]{--paper:#111416;--ink:#e9ecef;--mut:#9aa3ab;--rule:#2d3338;--card:#1a1e22;--soft:#22272c;--house:#0b0d0f;--acc-ink:#ff8a4c;--ok:#3ccb7f;--plan:#7aa2ff;color-scheme:dark}
+:root{--paper:#ffffff;--ink:#121518;--mut:#5a6169;--rule:#d7dade;--card:#ffffff;--soft:#f3f4f5;--house:#16191c;--house-ink:#f2f3f4;--house-mut:#a9b0b7;--acc:#ff5b14;--acc-ink:#b83a06;--ok:#13793f;--plan:#64748b;--font:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#111416;--ink:#e9ecef;--mut:#9aa3ab;--rule:#2d3338;--card:#1a1e22;--soft:#22272c;--house:#0b0d0f;--acc-ink:#ff8a4c;--ok:#3ccb7f;--plan:#94a3b8;color-scheme:dark}}
+:root[data-theme=dark]{--paper:#111416;--ink:#e9ecef;--mut:#9aa3ab;--rule:#2d3338;--card:#1a1e22;--soft:#22272c;--house:#0b0d0f;--acc-ink:#ff8a4c;--ok:#3ccb7f;--plan:#94a3b8;color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
 body{background:var(--paper);color:var(--ink);font:16px/1.45 var(--font);overflow:hidden;-webkit-text-size-adjust:100%}
@@ -136,6 +136,24 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .pbar[hidden],.lc .act[hidden]{display:none}
 .btn.pri{background:var(--acc);border-color:var(--acc);color:#16191c;font-weight:600}
 .pf .sv{margin:0 0 8px;color:var(--ink);font-size:14px}
+.pbody{overflow:auto;padding:4px 16px 14px;border-top:1px solid var(--rule)}
+.pbody p{margin:10px 0}
+.fl{display:grid;gap:6px;margin:14px 0;font-size:14px;color:var(--mut)}
+.fl input{min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--rule);border-radius:10px;background:var(--paper);color:var(--ink)}
+.fl b{color:var(--ink);font-size:17px;font-weight:600}
+.sws{display:flex;flex-wrap:wrap;gap:8px}
+.swb{width:36px;height:36px;border-radius:50%;border:3px solid var(--card);background:var(--c);box-shadow:0 0 0 1px var(--rule)}
+.swb[aria-checked=true]{box-shadow:0 0 0 3px var(--ink)}
+.lnk{border:0;background:none;padding:0;color:var(--acc-ink);font-weight:600;text-decoration:underline;min-height:0}
+.ppl{list-style:none;margin:0;padding:0;display:grid;gap:6px;color:var(--ink);font-size:16px}
+.ppl li{display:flex;align-items:center;gap:10px}
+.ppl i{width:14px;height:14px;border-radius:50%;flex:none}
+.olist{list-style:none;margin:8px 0 0;padding:0;border-top:1px solid var(--rule)}
+.olist button{display:flex;flex-direction:column;align-items:flex-start;width:100%;min-height:52px;padding:8px 4px;border:0;border-bottom:1px solid var(--rule);background:transparent;text-align:left}
+.olist small{color:var(--mut);font-size:13px}
+.linkbox{word-break:break-all;font-size:14px;background:var(--soft);border-radius:10px;padding:10px 12px;color:var(--ink)}
+#toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);max-width:min(440px,calc(100% - 24px));background:var(--house);color:var(--house-ink);border-radius:12px;padding:10px 16px;font-size:15px;box-shadow:0 8px 20px #0000004d;z-index:6;text-align:center}
+#toast[hidden]{display:none}
 /* Home Screen apps installed with a translucent status bar (iOS 26.1+ blurs it): keep the controls below the blur */
 @media (display-mode:standalone){.bar{padding-top:calc(max(8px,env(safe-area-inset-top)) + min(env(safe-area-inset-top),48px))}}
 @media (max-width:640px){.open span{display:none}.open{padding:0 12px}.bar{gap:8px}.doc b{font-size:16px}}
@@ -161,6 +179,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     <section id="card" aria-live="polite"><p class="hint">Загружаю пример…</p></section>
     <aside id="panel" hidden></aside>
     <div id="menu" role="menu" aria-label="Меню" hidden></div>
+    <div id="toast" role="status" hidden></div>
     <div id="load" hidden><div class="lc"><p id="lmsg">Открываю файл</p><div class="pbar"><i id="lbar"></i></div><small id="lsub"></small><div class="act" id="lact" hidden></div></div></div>
   </main>
   <input type="file" id="file" hidden>
@@ -168,6 +187,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 </div>
 <script type="module">
 import { flatten, KIND, INK } from './geom.js';
+import { PAL, LS, C, initCloud, signedIn, passkeys, prepare, signUp, signIn, signOut, forget, refreshMe, updateMe, createObject, inviteInfo, join, inviteCode, renameObject, addFile, syncStore } from './cloud.js';
 {
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), card = $('card'), panel = $('panel');
@@ -404,20 +424,20 @@ function reticle() {
   ctx.beginPath(); ctx.arc(hx, hy, 6, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = '#16191c'; ctx.stroke();
   return k;
 }
-const loupe = $('loupe'), lctx = loupe.getContext('2d'), LS = 150, MAG = 4;
+const loupe = $('loupe'), lctx = loupe.getContext('2d'), LZ = 150, MAG = 4;
 function drawLoupe() {
   const show = S.doc && S.tip && (S.drag || performance.now() - S.peek < 1500);
   if (!show) { if (!loupe.hidden) loupe.hidden = true; return; }
   loupe.hidden = false;
-  const n = Math.round(LS * dpr); if (loupe.width !== n || loupe.height !== n) { loupe.width = n; loupe.height = n; }
+  const n = Math.round(LZ * dpr); if (loupe.width !== n || loupe.height !== n) { loupe.width = n; loupe.height = n; }
   const d = S.doc, [X, Y] = scr(S.tip), off = S.drag ? S.drag.off : autoOff(X, Y);
-  let cx = X, cy = Y - LS / 2 - 46;
-  if (cy - LS / 2 < 6) { cy = Y; cx = X + (off[0] > 0 ? -1 : 1) * (LS / 2 + 46); }
-  cx = Math.min(Math.max(cx, LS / 2 + 6), W - LS / 2 - 6); cy = Math.min(Math.max(cy, LS / 2 + 6), H - LS / 2 - 6);
-  loupe.style.transform = `translate(${cx - LS / 2 - 3}px,${cy - LS / 2 - 3}px)`;
-  const s2 = S.s * MAG, tx2 = LS / 2 - (S.tip.x - d.origin[0]) * s2, ty2 = LS / 2 + (S.tip.y - d.origin[1]) * s2, m = LS / 2, c = lctx;
-  drawScene(c, LS, LS, dpr, s2, tx2, ty2, false);
-  drawMarks(c, s2, tx2, ty2, LS, LS);
+  let cx = X, cy = Y - LZ / 2 - 46;
+  if (cy - LZ / 2 < 6) { cy = Y; cx = X + (off[0] > 0 ? -1 : 1) * (LZ / 2 + 46); }
+  cx = Math.min(Math.max(cx, LZ / 2 + 6), W - LZ / 2 - 6); cy = Math.min(Math.max(cy, LZ / 2 + 6), H - LZ / 2 - 6);
+  loupe.style.transform = `translate(${cx - LZ / 2 - 3}px,${cy - LZ / 2 - 3}px)`;
+  const s2 = S.s * MAG, tx2 = LZ / 2 - (S.tip.x - d.origin[0]) * s2, ty2 = LZ / 2 + (S.tip.y - d.origin[1]) * s2, m = LZ / 2, c = lctx;
+  drawScene(c, LZ, LZ, dpr, s2, tx2, ty2, false);
+  drawMarks(c, s2, tx2, ty2, LZ, LZ);
   const p = S.drag ? S.cand : S.last, hit = p && p.k;
   if (hit) glyph(c, (p.x - d.origin[0]) * s2 + tx2, -(p.y - d.origin[1]) * s2 + ty2, p.k, 10);
   c.lineCap = 'round';
@@ -429,8 +449,8 @@ function drawLoupe() {
   const cap = hit ? KIND_NAME[p.k] : 'без привязки';
   c.font = '600 13px ' + FONT;
   const w = c.measureText(cap).width + 16;
-  c.fillStyle = hit ? T.acc : T.card; c.beginPath(); c.roundRect ? c.roundRect(m - w / 2, LS - 32, w, 22, 11) : c.rect(m - w / 2, LS - 32, w, 22); c.fill();
-  c.fillStyle = hit ? '#16191c' : T.ink; c.textAlign = 'center'; c.fillText(cap, m, LS - 16.5);
+  c.fillStyle = hit ? T.acc : T.card; c.beginPath(); c.roundRect ? c.roundRect(m - w / 2, LZ - 32, w, 22, 11) : c.rect(m - w / 2, LZ - 32, w, 22); c.fill();
+  c.fillStyle = hit ? '#16191c' : T.ink; c.textAlign = 'center'; c.fillText(cap, m, LZ - 16.5);
 }
 function setSlot(h) {
   if (S.mode === 'measure') { if (S.act === 1) S.ma = h; else S.mb = h; }
@@ -679,7 +699,8 @@ function showCard() {
       if (nl.length) extra += `<p class="near">Подписи рядом: ${nl.map(s => `<b>${esc(s)}</b>`).join(', ')}</p>`;
     }
     const m = findMark(p), done = `<button class="btn mkb" data-act="mkdone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Вынесено</button>`;
-    const st = m ? `<p class="mks ${m.t ? 'done' : 'todo'}">${mkIcon(m)}<span><b>${m.t ? 'Вынесено' : 'К выносу'}</b>${m.t ? ' ' + when(m.t) : ''}${m.n ? ' · ' + esc(m.n) : ''}${m.note ? `<small>${esc(m.note)}</small>` : ''}</span></p>` : '';
+    const P = people(), who = m && m.t ? staker(m, P) : null, showWho = who && who.name && (shared() || (m.by && C.me && m.by !== C.me.id));
+    const st = m ? `<p class="mks ${m.t ? 'done' : 'todo'}">${mkIcon(m, P)}<span><b${m.t ? ` style="color:${mkCol(m, T.dark, P)}"` : ''}>${m.t ? 'Вынесено' : 'К выносу'}</b>${m.t ? ' ' + when(m.t) : ''}${m.n ? ' · ' + esc(m.n) : ''}${showWho ? ' · ' + esc(who.name) : ''}${m.note ? `<small>${esc(m.note)}</small>` : ''}</span></p>` : '';
     const mb = !m ? done + '<button class="btn" data-act="mktodo">К выносу</button>'
       : !m.t ? done + '<button class="btn" data-act="mkdel">Убрать</button>'
       : '<button class="btn" data-act="mknote">Заметка</button><button class="btn" data-act="mkundo">Отменить вынос</button>';
@@ -709,12 +730,13 @@ card.addEventListener('click', e => {
   else if (a === 'mknote') noteMark(S.sel);
 });
 
-// ---------- stakeout marks: kept on this device per drawing, the DWG itself is never changed ----------
-const MK = { key: '', list: [], show: true, f: 'all', savedAt: '', dels: 0 };
+// ---------- stakeout marks: the DWG itself is never changed ----------
+// Marks live in objects: one drawing and its versions. A file points at its object (dwgc.map { file name: object id }),
+// the object is kept whole under dwgc.o:<id>. Objects whose id starts with L stay on this phone; the others are in the cloud.
+const MK = { file: '', oid: '', o: null, list: [], show: true, f: 'all', savedAt: '', dels: 0 };
 try { MK.show = localStorage.getItem('dwgc.mkshow') !== '0'; } catch (e) { }
-const mkIcon = m => m.t
-  ? '<svg class="mkd" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="var(--ok)"/><path d="M6 10.3l2.6 2.6L14 7.6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-  : '<svg class="mkd" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="var(--plan)" stroke-width="2.5"/></svg>';
+const rid = () => { const u = crypto.getRandomValues(new Uint8Array(16)); let s = ''; for (const c of u) s += String.fromCharCode(c); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const newStore = (name, cloud) => ({ name, cloud: !!cloud, list: [], savedAt: '', dels: 0, dirty: {}, gone: [], cursor: 0, people: [] });
 const pad2 = n => String(n).padStart(2, '0');
 const dt = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 const when = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const o = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }; if (d.getFullYear() !== new Date().getFullYear()) o.year = 'numeric'; return d.toLocaleString('ru-RU', o); };
@@ -723,73 +745,235 @@ const layerIdx = name => name ? S.doc.layers.findIndex(L => L.name === name) : -
 const MK_EPS = 6e-4;
 const zOk = p => Number.isFinite(p.z) && (p.k === KIND.POINT || p.z !== 0);
 const findMark = p => p ? MK.list.find(m => Math.abs(m.x - p.x) < MK_EPS && Math.abs(m.y - p.y) < MK_EPS) : null;
-function loadMarks() {
-  MK.key = 'dwgc.mk:' + (S.doc.sample ? '*sample' : S.doc.name);
-  let o = null;
-  try { o = JSON.parse(localStorage.getItem(MK.key) || 'null'); } catch (e) { }
-  if (Array.isArray(o)) o = { list: o };
-  o = o || {};
-  MK.list = (o.list || []).filter(m => m && Number.isFinite(m.x) && Number.isFinite(m.y));
-  MK.savedAt = o.savedAt || ''; MK.dels = o.dels || 0;
-  for (const m of MK.list) if (!Number.isFinite(m.z)) m.z = NaN;
-  badge();
+// ---- people and their colours: everyone keeps their own colour, a clash goes to whoever joined later ----
+function people() {
+  const P = new Map(), used = new Set();
+  const list = MK.o && MK.o.people && MK.o.people.length ? MK.o.people : C.me ? [{ id: C.me.id, name: C.me.name, color: C.me.color, member: true }] : [];
+  for (const p of list) {
+    let c = (p.color | 0) % PAL.length;
+    if (used.has(c)) { const f = PAL.findIndex((_, i) => !used.has(i)); if (f >= 0) c = f; }
+    used.add(c); P.set(p.id, { name: C.me && p.id === C.me.id ? C.me.name : p.name, c, member: p.member });
+  }
+  return P;
 }
+const shared = () => !!(MK.o && MK.o.people && MK.o.people.filter(p => p.member).length > 1);
+// who staked a mark: { name, c } or null while it waits
+function staker(m, P = people()) {
+  if (!m.t) return null;
+  if (m.by && P.has(m.by)) return P.get(m.by);
+  if (!m.by || (C.me && m.by === C.me.id)) { const me = C.me && P.get(C.me.id); return { name: C.me ? C.me.name : '', c: me ? me.c : C.me ? C.me.color | 0 : 0 }; }
+  return { name: '', c: 0 };
+}
+const PLAN_COL = d => d ? '#94a3b8' : '#64748b';
+const mkCol = (m, dark, P) => { const s = staker(m, P); return s ? PAL[s.c][dark ? 1 : 0] : PLAN_COL(dark); };
+const lightFill = col => lum(col) > 0.6;
+const mkIcon = (m, P) => m.t
+  ? `<svg class="mkd" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="${mkCol(m, T.dark, P)}"/><path d="M6 10.3l2.6 2.6L14 7.6" fill="none" stroke="${lightFill(mkCol(m, T.dark, P)) ? '#111' : '#fff'}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  : '<svg class="mkd" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="var(--plan)" stroke-width="2.4" stroke-dasharray="4 3"/></svg>';
+// ---- loading and keeping ----
+const getMap = () => LS.get('dwgc.map', {}) || {};
+function loadMarks() {
+  const f = S.doc.sample ? '*sample' : S.doc.name, map = getMap();
+  MK.file = f;
+  let oid = map[f];
+  if (!oid) {
+    // marks of the earlier version of the app, kept under the file name
+    const old = LS.get('dwgc.mk:' + f);
+    if (old) {
+      const v = Array.isArray(old) ? { list: old } : old, o = newStore(S.doc.sample ? 'Пример' : fileBase(), false);
+      Object.assign(o, { list: v.list || [], savedAt: v.savedAt || '', dels: v.dels || 0 });
+      oid = 'L' + rid(); LS.set('dwgc.o:' + oid, o); map[f] = oid; LS.set('dwgc.map', map); LS.del('dwgc.mk:' + f);
+    }
+  }
+  // a cloud object that already knows this file, or the one just joined by a link
+  if (signedIn() && !S.doc.sample && (!oid || (oid.startsWith('L') && S.joinNext))) {
+    const o = (S.joinNext && C.objects.find(x => x.id === S.joinNext)) || (!oid && C.objects.find(x => x.files.includes(f)));
+    if (o) { S.joinNext = null; LS.del('dwgc.joinNext'); useObject(oid || ''); switchObject(o.id, true); toast(`Чертёж привязан к объекту «${o.name}»`); return; }
+  }
+  useObject(oid);
+}
+function useObject(oid) {
+  MK.oid = oid || '';
+  MK.o = oid ? LS.get('dwgc.o:' + oid) || newStore(S.doc.sample ? 'Пример' : fileBase(), !oid.startsWith('L')) : null;
+  if (MK.o) { MK.o.dirty ||= {}; MK.o.gone ||= []; MK.o.people ||= []; }
+  MK.list = MK.o ? MK.o.list : [];
+  for (const m of MK.list) {
+    if (!m.id) { m.id = rid(); MK.o.dirty[m.id] = m.u || m.t0 || '1'; }
+    if (!Number.isFinite(m.z)) m.z = NaN;
+  }
+  MK.savedAt = MK.o ? MK.o.savedAt || '' : ''; MK.dels = MK.o ? MK.o.dels || 0 : 0;
+  badge();
+  if (MK.o && MK.o.cloud) syncSoon(100);
+}
+// the object of the open drawing, made on its first mark
+function ensureObj() {
+  if (MK.o) return;
+  const map = getMap();
+  MK.oid = 'L' + rid(); MK.o = newStore(S.doc.sample ? 'Пример' : fileBase(), false); MK.o.list = MK.list;
+  map[MK.file] = MK.oid; LS.set('dwgc.map', map);
+}
+// link the open drawing to another object; marks made here before go along, the server joins those at the same spots
+function switchObject(oid, quiet) {
+  const map = getMap(), was = MK.o, wasId = MK.oid;
+  if (oid === wasId) return;
+  map[MK.file] = oid; LS.set('dwgc.map', map);
+  useObject(oid);
+  if (was && !was.cloud && was.list.length) {
+    for (const m of was.list) if (!findMark(m)) { MK.list.push(m); MK.o.dirty[m.id] = m.u || m.t0 || '1'; }
+    LS.del('dwgc.o:' + wasId);
+  }
+  const obj = C.objects.find(x => x.id === oid);
+  if (obj) { MK.o.name = obj.name; if (!obj.files.includes(MK.file)) { obj.files.push(MK.file); LS.set('dwgc.objs', C.objects); addFile(oid, MK.file).catch(() => { }); } }
+  saveMarks(quiet); syncSoon(50);
+}
+const pending = () => MK.o && MK.o.cloud ? Object.keys(MK.o.dirty).length + MK.o.gone.length : 0;
+const inCloud = () => !!(signedIn() && MK.o && MK.o.cloud);
 // what changed since the last saved table: changed marks plus removed ones
 const unsaved = () => MK.list.reduce((n, m) => n + ((m.u || m.t || m.t0 || '') > MK.savedAt), 0) + MK.dels;
-function badge() { const n = MK.list.length || MK.dels ? unsaved() : 0, b = $('mdot'); b.hidden = !n; b.textContent = n > 99 ? '99+' : n; $('menuBtn').setAttribute('aria-label', n ? `Меню, не сохранено в файл: ${n}` : 'Меню'); }
+// the number on «Меню»: changes not yet in the cloud when it cannot be reached, otherwise changes not yet in a saved table
+function badge() {
+  const cloud = inCloud(), n = cloud ? (syncState === 'ok' || syncState === '' ? 0 : pending()) : (MK.list.length || MK.dels ? unsaved() : 0), b = $('mdot');
+  b.hidden = !n; b.textContent = n > 99 ? '99+' : n;
+  $('menuBtn').setAttribute('aria-label', !n ? 'Меню' : cloud ? `Меню, ещё не отправлено в облако: ${n}` : `Меню, не сохранено в файл: ${n}`);
+}
 let persisted = false;
-function saveMarks() {
-  if (!MK.list.length) MK.dels = 0;
-  try { if (MK.list.length) localStorage.setItem(MK.key, JSON.stringify({ list: MK.list, savedAt: MK.savedAt, dels: MK.dels })); else localStorage.removeItem(MK.key); }
-  catch (e) { alert('Отметка не сохранилась: память браузера недоступна или заполнена. Выгрузите таблицу в «Отметках выноса».'); }
+function saveMarks(quiet) {
+  if (MK.o) {
+    if (!MK.list.length) MK.dels = 0;
+    MK.o.savedAt = MK.savedAt; MK.o.dels = MK.dels;
+    if (!MK.list.length && !MK.o.cloud && !MK.o.gone.length) { LS.del('dwgc.o:' + MK.oid); const map = getMap(); delete map[MK.file]; LS.set('dwgc.map', map); MK.o = null; MK.oid = ''; }
+    else if (!LS.set('dwgc.o:' + MK.oid, MK.o)) alert('Отметка не сохранилась: память браузера заполнена. Сохраните таблицу в меню.');
+  }
   if (!persisted && MK.list.length) { persisted = true; try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => { }); } catch (e) { } }
   if (S.panel === 'stake') fillMarks();
-  badge(); showCard(); req();
+  if (!quiet) { badge(); showCard(); req(); }
+  if (MK.o && signedIn() && !S.doc.sample) syncSoon();
 }
+const touch = m => { m.u = new Date().toISOString(); if (MK.o) MK.o.dirty[m.id] = m.u; };
 function setMark(p, done) {
   if (!p) return;
+  ensureObj();
   let m = findMark(p);
   const now = new Date().toISOString();
   if (!m) {
     const nl = p.k === KIND.POINT || p.k === KIND.INSERT || p.k === KIND.VERTEX ? nearLabels(p).filter(s => s.length <= 16 && !s.includes('\n') && !/^[-+]?\d+[.,]\d{2,}$/.test(s)) : [];
-    m = { x: p.x, y: p.y, z: p.z, k: p.k, ln: p.l >= 0 ? S.doc.layers[p.l].name : '', n: nl[0] || '', t0: now, t: '', note: '' };
+    m = { id: rid(), x: p.x, y: p.y, z: p.z, k: p.k, ln: p.l >= 0 ? S.doc.layers[p.l].name : '', n: nl[0] || '', t0: now, t: '', note: '', pb: C.me ? C.me.id : '' };
     MK.list.push(m);
   }
-  if (done) m.t = now;
-  m.u = now;
+  if (done) { m.t = now; m.by = C.me ? C.me.id : ''; }
+  touch(m); saveMarks();
+}
+function delMark(p) {
+  const m = findMark(p); if (!m) return;
+  MK.list.splice(MK.list.indexOf(m), 1); MK.dels++;
+  if (MK.o) { delete MK.o.dirty[m.id]; if (m.srv) MK.o.gone.push(m.id); }
   saveMarks();
 }
-function delMark(p) { const m = findMark(p); if (!m) return; MK.list.splice(MK.list.indexOf(m), 1); MK.dels++; saveMarks(); }
 function undoMark(p) {
   const m = findMark(p); if (!m) return;
-  if (!confirm(`Снять отметку «вынесено»${m.n ? ' с точки ' + m.n : ''}? Точка останется в плане выноса.`)) return;
-  m.t = ''; m.u = new Date().toISOString(); saveMarks();
+  const who = staker(m), other = who && who.name && C.me && m.by && m.by !== C.me.id ? ` (вынес ${who.name})` : '';
+  if (!confirm(`Снять отметку «вынесено»${m.n ? ' с точки ' + m.n : ''}${other}? Точка останется в плане выноса.`)) return;
+  m.t = ''; m.by = ''; touch(m); saveMarks();
 }
 function noteMark(p) {
   const m = findMark(p); if (!m) return;
   const s = prompt('Заметка к точке' + (m.n ? ' ' + m.n : ''), m.note || '');
   if (s == null) return;
-  m.note = s.trim().slice(0, 300); m.u = new Date().toISOString(); saveMarks();
+  m.note = s.trim().slice(0, 300); touch(m); saveMarks();
 }
 function drawMarks(c, s, tx, ty, w, h, all) {
   if ((!MK.show && !all) || !MK.list.length || !S.doc) return;
-  const ox = S.doc.origin[0], oy = S.doc.origin[1], R = 8, rings = [new Path2D(), new Path2D()], badge = new Path2D(), tick = new Path2D();
+  const ox = S.doc.origin[0], oy = S.doc.origin[1], R = 8, P = people(), plan = new Path2D(), groups = new Map();
   let n = 0;
   for (const m of MK.list) {
     const X = (m.x - ox) * s + tx, Y = -(m.y - oy) * s + ty;
     if (X < -20 || Y < -20 || X > w + 20 || Y > h + 20) continue;
     n++;
-    rings[m.t ? 1 : 0].moveTo(X + R, Y); rings[m.t ? 1 : 0].arc(X, Y, R, 0, TAU);
+    if (!m.t) { plan.moveTo(X + R, Y); plan.arc(X, Y, R, 0, TAU); continue; }
+    const col = mkCol(m, T.dark, P);
+    let g = groups.get(col);
+    if (!g) groups.set(col, g = { ring: new Path2D(), badge: new Path2D(), tick: new Path2D() });
+    g.ring.moveTo(X + R, Y); g.ring.arc(X, Y, R, 0, TAU);
     // a check badge below left of the ring, clear of the point itself and of labels usually written to the right
-    if (m.t) { const bx = X - 8, by = Y + 8; badge.moveTo(bx + 6.5, by); badge.arc(bx, by, 6.5, 0, TAU); tick.moveTo(bx - 3, by + 0.2); tick.lineTo(bx - 0.9, by + 2.4); tick.lineTo(bx + 3.2, by - 2.2); }
+    const bx = X - 8, by = Y + 8;
+    g.badge.moveTo(bx + 6.5, by); g.badge.arc(bx, by, 6.5, 0, TAU);
+    g.tick.moveTo(bx - 3, by + 0.2); g.tick.lineTo(bx - 0.9, by + 2.4); g.tick.lineTo(bx + 3.2, by - 2.2);
   }
   if (!n) return;
-  const MKC = T.dark ? ['#6f9bff', '#33c56f'] : ['#2563eb', '#16a34a']; // to stake, staked
   c.lineCap = 'round'; c.lineJoin = 'round';
-  c.lineWidth = 6; c.strokeStyle = T.bg; c.stroke(rings[0]); c.stroke(rings[1]);
-  for (const i of [0, 1]) { c.lineWidth = 2.6; c.strokeStyle = MKC[i]; c.stroke(rings[i]); }
-  c.lineWidth = 3; c.strokeStyle = T.bg; c.stroke(badge); c.fillStyle = MKC[1]; c.fill(badge);
-  c.lineWidth = 1.8; c.strokeStyle = '#fff'; c.stroke(tick);
+  c.lineWidth = 6; c.strokeStyle = T.bg; c.stroke(plan); for (const g of groups.values()) c.stroke(g.ring);
+  c.setLineDash([4.5, 3.5]); c.lineWidth = 2.4; c.strokeStyle = PLAN_COL(T.dark); c.stroke(plan); c.setLineDash([]);
+  for (const [col, g] of groups) { c.lineWidth = 2.6; c.strokeStyle = col; c.stroke(g.ring); }
+  for (const [col, g] of groups) { c.lineWidth = 3; c.strokeStyle = T.bg; c.stroke(g.badge); c.fillStyle = col; c.fill(g.badge); c.lineWidth = 1.8; c.strokeStyle = lightFill(col) ? '#111' : '#fff'; c.stroke(g.tick); }
+}
+// ---- the cloud: every change goes to the server by itself, other people's changes come back ----
+// the server of the app; a copy elsewhere (the claude.ai viewer, a local file) works without it
+const CLOUD = location.hostname === 'localhost' ? 'http://127.0.0.1:8787' : location.hostname === 'skipkaev1999-sketch.github.io' ? '' : '';
+if (CLOUD) initCloud(CLOUD);
+let syncT = 0, syncing = false, syncAgain = false, syncState = '', syncErr = '', lastSync = 0;
+function syncSoon(ms = 1500) { if (!signedIn()) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
+async function syncNow() {
+  if (!signedIn() || !S.doc) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true; clearTimeout(syncT);
+  try {
+    if (MK.o && !MK.o.cloud && !S.doc.sample && MK.list.length) await promote();
+    if (MK.o && MK.o.cloud) {
+      const oid = MK.oid, o = MK.o;
+      const ch = await syncStore(oid, o);
+      LS.set('dwgc.o:' + oid, o);
+      if (o === MK.o && ch) { if (S.panel === 'stake') fillMarks(); if (S.panel === 'team') fillTeam(); showCard(); req(); }
+    }
+    await pushOthers();
+    syncState = 'ok'; syncErr = ''; lastSync = Date.now();
+  } catch (e) {
+    if (e.status === 401) { forget(); syncState = ''; toast('Вход в облако устарел. Войдите снова в меню, в пункте «Облако».', 6000); }
+    else if (e.status === 403 && MK.o && MK.o.cloud) { syncState = 'error'; syncErr = 'вас нет среди участников объекта'; }
+    else { syncState = e.offline ? 'offline' : 'error'; syncErr = e.message; }
+  } finally {
+    syncing = false; badge();
+    if (!menu.hidden) renderMenu();
+    if (S.panel === 'account') fillAccount();
+    if (S.panel === 'stake') fillMarks();
+    if (syncAgain) { syncAgain = false; syncSoon(400); }
+  }
+}
+// changes made offline in other drawings go out too
+async function pushOthers() {
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k || !k.startsWith('dwgc.o:') || k === 'dwgc.o:' + MK.oid) continue;
+    const o = LS.get(k);
+    if (o && o.cloud && (Object.keys(o.dirty || {}).length || (o.gone || []).length)) { await syncStore(k.slice(7), o); LS.set(k, o); }
+  }
+}
+// a drawing kept on this phone goes to the cloud: into the object that already knows this file, or into a new one
+async function promote() {
+  const o = MK.o, old = MK.oid, f = MK.file;
+  const obj = C.objects.find(x => x.files.includes(f)) || await createObject(o.name || fileBase(), f);
+  if (MK.oid !== old) return;
+  const prev = LS.get('dwgc.o:' + obj.id);
+  if (prev) { for (const m of prev.list || []) if (!o.list.some(x => x.id === m.id)) o.list.push(m); Object.assign(o.dirty, prev.dirty || {}); o.gone.push(...(prev.gone || [])); }
+  o.cloud = true; o.cursor = 0; o.name = obj.name;
+  for (const m of o.list) o.dirty[m.id] = m.u || m.t0 || '1';
+  LS.del('dwgc.o:' + old); MK.oid = obj.id; LS.set('dwgc.o:' + obj.id, o);
+  const map = getMap(); for (const k in map) if (map[k] === old) map[k] = obj.id; LS.set('dwgc.map', map);
+}
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'только что' : m < 60 ? `${m} мин назад` : 'в ' + new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };
+function cloudHint() {
+  if (!signedIn()) return 'копия отметок и работа вдвоём, вход по Face ID или отпечатку';
+  const n = pending();
+  if (syncing) return 'синхронизация…';
+  if (syncState === 'offline') return n ? `нет связи, ждут отправки: ${n}` : 'нет связи, отметки сохранены на телефоне';
+  if (syncState === 'error') return 'не получилось: ' + syncErr;
+  if (lastSync) return 'всё в облаке, ' + ago(lastSync);
+  return 'включено';
+}
+const cloudLine = () => { const h = cloudHint(); return (MK.o && MK.o.cloud ? (shared() ? 'Отметки в облаке, их видят все участники объекта. ' : 'Отметки в облаке. ') : '') + h.replace(/^./, c => c.toUpperCase()) + '.'; };
+if (CLOUD) {
+  addEventListener('online', () => syncSoon(300));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncSoon(300); });
+  setInterval(() => { if (document.visibilityState === 'visible' && signedIn() && MK.o && MK.o.cloud) syncNow(); }, 30000);
 }
 // ---- the list, export and import ----
 const byName = (a, b) => (a.n || '￿').localeCompare(b.n || '￿', 'ru', { numeric: true });
@@ -800,11 +984,12 @@ function fillMarks() {
   // what is left first, then the latest staked
   rows.sort(([a], [b]) => (!b.t - !a.t) || (a.t ? b.t.localeCompare(a.t) : byName(a, b)));
   const name = m => { if (m.n) return esc(m.n); const [a, b] = axes(m); return `${f3(a)}; ${f3(b)}`; };
-  $('mkl').innerHTML = rows.length ? rows.map(([m, i]) => `<li><button data-mk="${i}">${mkIcon(m)}<span>${name(m)}<small>${m.t ? 'вынесено ' + when(m.t) : 'к выносу'}${m.note ? ' · ' + esc(m.note) : ''}</small></span></button></li>`).join('')
+  const P = people(), sh = shared(), who = m => { const w = sh && staker(m, P); return w && w.name ? ' · ' + esc(w.name) : ''; };
+  $('mkl').innerHTML = rows.length ? rows.map(([m, i]) => `<li><button data-mk="${i}">${mkIcon(m, P)}<span>${name(m)}<small>${m.t ? 'вынесено ' + when(m.t) + who(m) : 'к выносу'}${m.note ? ' · ' + esc(m.note) : ''}</small></span></button></li>`).join('')
     : `<li class="empty">${L.length ? 'Таких точек нет.' : 'Пока нет отметок. Выберите точку на чертеже и нажмите в карточке снизу «Вынесено» или «К выносу».'}</li>`;
-  const sb = panel.querySelector('[data-act=mksave]'), n = L.length ? unsaved() : 0;
+  const sb = panel.querySelector('[data-act=mksave]'), n = L.length && !inCloud() ? unsaved() : 0;
   sb.disabled = !L.length; sb.classList.toggle('pri', n > 0);
-  $('mksv').textContent = L.length ? saveHint().replace(/^./, c => c.toUpperCase()) : '';
+  $('mksv').textContent = inCloud() ? cloudLine() : L.length ? saveHint().replace(/^./, c => c.toUpperCase()) : '';
 }
 function goMark(m) {
   const d = S.doc;
@@ -829,8 +1014,8 @@ const exportOrder = () => [...MK.list].sort((a, b) => (!a.t - !b.t) || (a.t ? a.
 function marksCsv() {
   const [la, lb] = axLab(), c = v => Number.isFinite(v) ? v.toFixed(3).replace('.', ',') : '';
   const q = s => /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  const head = ['Имя', la[1] ? `${la[0]} (${la[1]})` : la[0], lb[1] ? `${lb[0]} (${lb[1]})` : lb[0], S.axes === 'geo' ? 'H' : 'Z', 'Статус', 'Вынесено', 'Заметка'];
-  const rows = exportOrder().map(m => { const [a, b] = axes(m); return [m.n, c(a), c(b), zOk(m) ? c(m.z) : '', m.t ? 'вынесено' : 'к выносу', m.t ? dt(m.t) : '', m.note]; });
+  const head = ['Имя', la[1] ? `${la[0]} (${la[1]})` : la[0], lb[1] ? `${lb[0]} (${lb[1]})` : lb[0], S.axes === 'geo' ? 'H' : 'Z', 'Статус', 'Вынесено', 'Кто вынес', 'Заметка'];
+  const P = people(), rows = exportOrder().map(m => { const [a, b] = axes(m), w = staker(m, P); return [m.n, c(a), c(b), zOk(m) ? c(m.z) : '', m.t ? 'вынесено' : 'к выносу', m.t ? dt(m.t) : '', w ? w.name : '', m.note]; });
   return '﻿' + [head, ...rows].map(r => r.map(v => q(String(v ?? ''))).join(';')).join('\r\n') + '\r\n';
 }
 // DXF R12 in code page 1251: AutoCAD opens it as is; anything outside the code page goes as \U+XXXX
@@ -840,19 +1025,33 @@ function cp1251(s) {
   return out;
 }
 const dxfText = s => String(s).replace(/[\r\n\t]+/g, ' ').replace(/[^\x20-\x7eЁА-яё№°]/gu, ch => { const c = ch.codePointAt(0); return c > 0xffff ? '?' : '\\U+' + c.toString(16).toUpperCase().padStart(4, '0'); });
+// AutoCAD layers of the marks: one per person who staked, in their colour, and one grey layer for what is left
+const safeLayer = s => String(s).replace(/[<>\/\\":;?*|=`,]/g, ' ').trim().slice(0, 60);
+function markLayers() {
+  const P = people(), defs = new Map(), of = new Map(), by = new Map();
+  for (const m of MK.list) {
+    let name = 'К_выносу', aci = 8;
+    const w = staker(m, P);
+    if (w) { name = w.name ? 'Вынесено_' + safeLayer(w.name) : 'Вынесено'; aci = PAL[w.c][2]; by.set(m, w.name); }
+    if (!defs.has(name)) defs.set(name, aci);
+    of.set(m, name);
+  }
+  return { defs: [...defs].map(([name, aci]) => ({ name, aci })), of, by };
+}
+const stakedText = (m, by) => 'вынесено ' + dt(m.t) + (by.get(m) ? ' ' + by.get(m) : '');
 function marksDxf() {
-  const h = labelH(), r = h * 0.5, out = [], fx = v => (Number.isFinite(v) ? v : 0).toFixed(6);
+  const h = labelH(), r = h * 0.5, out = [], fx = v => (Number.isFinite(v) ? v : 0).toFixed(6), Lr = markLayers();
   const g = (...kv) => { for (let i = 0; i < kv.length; i += 2) out.push(String(kv[i]), String(kv[i + 1])); };
-  const LD = 'Вынесено', LT = 'К_выносу';
   g(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$DWGCODEPAGE', 3, 'ANSI_1251', 0, 'ENDSEC');
-  g(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 2, 0, 'LAYER', 2, LD, 70, 0, 62, 3, 6, 'CONTINUOUS', 0, 'LAYER', 2, LT, 70, 0, 62, 5, 6, 'CONTINUOUS', 0, 'ENDTAB', 0, 'ENDSEC');
-  g(0, 'SECTION', 2, 'ENTITIES');
+  g(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, Lr.defs.length);
+  for (const d of Lr.defs) g(0, 'LAYER', 2, dxfText(d.name), 70, 0, 62, d.aci, 6, 'CONTINUOUS');
+  g(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
   for (const m of exportOrder()) {
-    const L = m.t ? LD : LT;
+    const L = dxfText(Lr.of.get(m));
     g(0, 'POINT', 8, L, 10, fx(m.x), 20, fx(m.y), 30, fx(m.z));
     g(0, 'CIRCLE', 8, L, 10, fx(m.x), 20, fx(m.y), 30, fx(0), 40, fx(r));
     if (m.n) g(0, 'TEXT', 8, L, 10, fx(m.x + r * 1.4), 20, fx(m.y + r * 0.3), 30, fx(0), 40, fx(h), 1, dxfText(m.n));
-    if (m.t) g(0, 'TEXT', 8, L, 10, fx(m.x + r * 1.4), 20, fx(m.y - r * 0.3 - h * 0.7), 30, fx(0), 40, fx(h * 0.7), 1, dxfText('вынесено ' + dt(m.t)));
+    if (m.t) g(0, 'TEXT', 8, L, 10, fx(m.x + r * 1.4), 20, fx(m.y - r * 0.3 - h * 0.7), 30, fx(0), 40, fx(h * 0.7), 1, dxfText(stakedText(m, Lr.by)));
   }
   g(0, 'ENDSEC', 0, 'EOF');
   return cp1251(out.join('\r\n') + '\r\n');
@@ -910,9 +1109,9 @@ async function drawingDxf() {
   let buf;
   try { buf = await d.file.arrayBuffer(); } catch (e) { xFail('Файл чертежа больше не читается с устройства. Откройте его заново и повторите.'); return; }
   const h = labelH();
-  const marks = exportOrder().map(m => ({ x: m.x, y: m.y, z: Number.isFinite(m.z) ? m.z : 0, done: !!m.t, t1: m.n || '', t2: m.t ? 'вынесено ' + dt(m.t) : '' }));
+  const Lr = markLayers(), marks = exportOrder().map(m => ({ x: m.x, y: m.y, z: Number.isFinite(m.z) ? m.z : 0, L: Lr.of.get(m), t1: m.n || '', t2: m.t ? stakedText(m, Lr.by) : '' }));
   S.xId = 'x' + (++xn);
-  send({ t: 'mkdxf', id: S.xId, buf, dxf: !/^AC1\d{3}$/.test(d.version || ''), P: { marks, h, r: h * 0.5, layers: ['Вынесено', 'К_выносу'], colors: [3, 5] } });
+  send({ t: 'mkdxf', id: S.xId, buf, dxf: !/^AC1\d{3}$/.test(d.version || ''), P: { marks, h, r: h * 0.5, layers: Lr.defs } });
 }
 // ---- PDF report: A4 pages drawn at 200 dpi, a map of the marked area and the table; every page is a JPEG in the PDF ----
 function reportPdf() {
@@ -925,7 +1124,7 @@ function reportPdf() {
 }
 function buildReport() {
   const d = S.doc, ox = d.origin[0], oy = d.origin[1], list = exportOrder(), nd = list.filter(m => m.t).length, nowIso = new Date().toISOString();
-  const PW = 1654, PH = 2339, M = 110, CW = PW - 2 * M, INK = '#121518', MUT = '#5a6169', RULE = '#d7dade', OK = '#13793f', PLAN = '#1d4ed8';
+  const PW = 1654, PH = 2339, M = 110, CW = PW - 2 * M, INK = '#121518', MUT = '#5a6169', RULE = '#d7dade', PLAN = PLAN_COL(false);
   const F = (w, px) => `${w} ${px}px ${FONT}`;
   const fitText = (c, t, w) => { t = String(t); if (c.measureText(t).width <= w) return t; let a = 0, b = t.length; while (a < b) { const k = (a + b + 1) >> 1; if (c.measureText(t.slice(0, k) + '…').width <= w) a = k; else b = k - 1; } return t.slice(0, a) + '…'; };
   const wrap = (c, t, w, max) => {
@@ -936,12 +1135,18 @@ function buildReport() {
     return out.map(l => fitText(c, l, w));
   };
   const [la, lb] = axLab();
-  const cols = [['№', 64], ['Имя', 170], [la[0] + (la[1] ? ` (${la[1]})` : ''), 224], [lb[0] + (lb[1] ? ` (${lb[1]})` : ''), 224], [S.axes === 'geo' ? 'H' : 'Z', 140], ['Статус', 150], ['Вынесено', 236], ['Заметка', 0]];
-  cols[7][1] = CW - cols.reduce((a, c) => a + c[1], 0);
+  const cols = [['№', 64], ['Имя', 170], [la[0] + (la[1] ? ` (${la[1]})` : ''), 215], [lb[0] + (lb[1] ? ` (${lb[1]})` : ''), 215], [S.axes === 'geo' ? 'H' : 'Z', 130], ['Статус', 150], ['Кто', 0], ['Вынесено', 260]];
+  cols[6][1] = CW - cols.reduce((a, c) => a + c[1], 0);
+  const P = people();
   // layout first, so every page knows how many there are
   const sc = document.createElement('canvas').getContext('2d'); sc.font = F(400, 26);
-  const LH = 34, HH = 52, top = M + 170, mh = 1150, T1 = top + mh + 110, BOT = PH - M - 40;
-  const rows = list.map((m, i) => { const [a, b] = axes(m), note = m.note ? wrap(sc, m.note, cols[7][1] - 16, 3) : []; return { v: [String(i + 1), m.n || '—', f3(a), f3(b), zOk(m) ? f3(m.z) : '—', m.t ? 'вынесено' : 'к выносу', m.t ? dt(m.t) : '—'], done: !!m.t, note, h: 20 + LH * Math.max(1, note.length) }; });
+  const LH = 34, HH = 52, top = M + 170, mh = 1150, T1 = top + mh + 150, BOT = PH - M - 40;
+  // a note goes on its own line under the row; the server's time of staking, when there is one, under the phone's
+  const NW = cols.slice(1, 7).reduce((a, c) => a + c[1], 0) - 16;
+  const rows = list.map((m, i) => {
+    const [a, b] = axes(m), w = staker(m, P), note = m.note ? wrap(sc, 'Заметка: ' + m.note, NW, 2) : [], srv = m.t && m.ts ? 'сервер ' + (dt(m.t).slice(0, 10) === dt(new Date(m.ts).toISOString()).slice(0, 10) ? dt(new Date(m.ts).toISOString()).slice(11) : dt(new Date(m.ts).toISOString()).slice(0, 5) + ' ' + dt(new Date(m.ts).toISOString()).slice(11)) : '';
+    return { v: [String(i + 1), m.n || '—', f3(a), f3(b), zOk(m) ? f3(m.z) : '—', m.t ? 'вынесено' : 'к выносу', w && w.name ? w.name : '—', m.t ? dt(m.t) : '—'], col: m.t ? PAL[w ? w.c : 0][0] : PLAN, note, srv, h: 20 + LH * Math.max(1, 1 + Math.max(note.length, srv ? 1 : 0)) };
+  });
   const pages = [[]];
   let y = T1 + HH;
   for (const r of rows) { if (y + r.h > BOT) { pages.push([]); y = M + HH; } pages[pages.length - 1].push([r, y]); y += r.h; }
@@ -951,17 +1156,18 @@ function buildReport() {
   };
   const row = (c, r, y) => {
     let x = M;
-    r.v.forEach((v, j) => { c.font = F(j === 0 || j === 5 ? 600 : 400, 26); c.fillStyle = j === 5 ? (r.done ? OK : PLAN) : INK; c.fillText(fitText(c, v, cols[j][1] - 16), x + 8, y + 40); x += cols[j][1]; });
-    c.font = F(400, 26); c.fillStyle = INK; r.note.forEach((ln, k) => c.fillText(ln, x + 8, y + 40 + k * LH));
+    r.v.forEach((v, j) => { c.font = F(j === 0 || j === 5 ? 600 : 400, 26); c.fillStyle = j === 5 ? r.col : INK; c.fillText(fitText(c, v, cols[j][1] - 16), x + 8, y + 40); x += cols[j][1]; });
+    c.font = F(400, 24); c.fillStyle = MUT;
+    r.note.forEach((ln, k) => c.fillText(ln, M + cols[0][1] + 8, y + 40 + (k + 1) * LH));
+    if (r.srv) c.fillText(fitText(c, r.srv, cols[7][1] - 16), M + CW - cols[7][1] + 8, y + 40 + LH);
     c.strokeStyle = RULE; c.lineWidth = 1.5; c.beginPath(); c.moveTo(M, y + r.h); c.lineTo(M + CW, y + r.h); c.stroke();
   };
   const map = c => {
-    // the area on screen when it already holds every mark, otherwise all the marks with room around them
+    // all the marks with room around them for the drawing they sit in
     const r = 2, w2 = CW / r, h2 = mh / r, xs = list.map(m => m.x - ox), ys = list.map(m => m.y - oy);
     let b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-    const vh = H - cardCover(), v = [-S.tx / S.s, (S.ty - vh) / S.s, (W - S.tx) / S.s, S.ty / S.s];
-    if (b[0] >= v[0] && b[2] <= v[2] && b[1] >= v[1] && b[3] <= v[3]) b = v;
-    else { const lh = labelH(), px = Math.max((b[2] - b[0]) * 0.12, lh * 12), py = Math.max((b[3] - b[1]) * 0.12, lh * 12); b = [b[0] - px, b[1] - py, b[2] + px, b[3] + py]; }
+    const lh = labelH(), px = Math.max((b[2] - b[0]) * 0.2, lh * 14), py = Math.max((b[3] - b[1]) * 0.2, lh * 14);
+    b = [b[0] - px, b[1] - py, b[2] + px, b[3] + py];
     const s = Math.min(w2 / Math.max(b[2] - b[0], 1e-9), h2 / Math.max(b[3] - b[1], 1e-9)), tx = w2 / 2 - (b[0] + b[2]) / 2 * s, ty = h2 / 2 + (b[1] + b[3]) / 2 * s;
     const mc = document.createElement('canvas'); mc.width = CW; mc.height = mh;
     const x = mc.getContext('2d'), keep = T;
@@ -974,20 +1180,30 @@ function buildReport() {
       list.forEach((m, i) => {
         const X = (m.x - ox) * s + tx, Y = -(m.y - oy) * s + ty; if (X < 0 || Y < 0 || X > w2 || Y > h2) return;
         // number above left of the ring: drawings usually write their own labels to the right
-        x.textAlign = 'right'; x.lineWidth = 4; x.strokeStyle = '#fff'; x.strokeText(String(i + 1), X - 10, Y - 9); x.fillStyle = m.t ? OK : PLAN; x.fillText(String(i + 1), X - 10, Y - 9); x.textAlign = 'left';
+        x.textAlign = 'right'; x.lineWidth = 4; x.strokeStyle = '#fff'; x.strokeText(String(i + 1), X - 10, Y - 9); x.fillStyle = mkCol(m, false, P); x.fillText(String(i + 1), X - 10, Y - 9); x.textAlign = 'left';
       });
     } finally { T = keep; cache.clear(); }
     c.drawImage(mc, M, top); mc.width = mc.height = 0;
     c.strokeStyle = RULE; c.lineWidth = 2; c.strokeRect(M, top, CW, mh);
   };
+  // who staked in which colour, what is left, and how to read the numbers
   const legend = (c, y) => {
-    c.lineWidth = 5;
-    c.strokeStyle = '#16a34a'; c.beginPath(); c.arc(M + 18, y - 9, 15, 0, TAU); c.stroke();
-    c.fillStyle = '#16a34a'; c.beginPath(); c.arc(M + 2, y + 7, 11, 0, TAU); c.fill();
-    c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.moveTo(M - 4, y + 7); c.lineTo(M, y + 11); c.lineTo(M + 7, y + 3); c.stroke();
-    c.lineWidth = 5; c.strokeStyle = '#2563eb'; c.beginPath(); c.arc(M + 278, y - 9, 15, 0, TAU); c.stroke();
-    c.font = F(400, 26); c.fillStyle = INK; c.fillText('вынесено', M + 46, y); c.fillText('к выносу', M + 306, y);
-    c.fillStyle = MUT; c.fillText('число у отметки соответствует № в таблице', M + 520, y);
+    const keys = [], seen = new Set();
+    for (const m of list) { const w = staker(m, P); if (!w) continue; const k = PAL[w.c][0] + '|' + (w.name || ''); if (!seen.has(k)) { seen.add(k); keys.push([PAL[w.c][0], w.name ? 'вынес ' + w.name : 'вынесено']); } }
+    if (list.some(m => !m.t)) keys.push([PLAN, 'к выносу']);
+    let x = M + 18;
+    c.font = F(400, 26);
+    for (const [col, label] of keys) {
+      const w = c.measureText(label).width;
+      if (x + 46 + w > M + CW) { x = M + 18; y += 44; }
+      c.lineWidth = 5; c.strokeStyle = col;
+      if (label === 'к выносу') c.setLineDash([9, 7]);
+      c.beginPath(); c.arc(x, y - 9, 15, 0, TAU); c.stroke(); c.setLineDash([]);
+      if (label !== 'к выносу') { c.fillStyle = col; c.beginPath(); c.arc(x - 16, y + 7, 11, 0, TAU); c.fill(); c.strokeStyle = lightFill(col) ? '#111' : '#fff'; c.lineWidth = 3; c.beginPath(); c.moveTo(x - 22, y + 7); c.lineTo(x - 18, y + 11); c.lineTo(x - 11, y + 3); c.stroke(); }
+      c.fillStyle = INK; c.fillText(label, x + 28, y);
+      x += 28 + w + 56;
+    }
+    c.fillStyle = MUT; c.font = F(400, 24); c.fillText('Число у отметки соответствует № в таблице.', M, y + 46);
   };
   const jpgs = [];
   pages.forEach((rs, pi) => {
@@ -1003,7 +1219,7 @@ function buildReport() {
     head(c, pi === 0 ? T1 : M);
     for (const [r, y] of rs) row(c, r, y);
     c.font = F(400, 22); c.fillStyle = MUT;
-    c.fillText('Время выноса записано по часам телефона в момент отметки. Координаты в системе чертежа.', M, PH - M + 30);
+    c.fillText('Время выноса взято с часов телефона, время сервера показывает, когда отметка дошла до облака. Координаты в системе чертежа.', M, PH - M + 30);
     c.textAlign = 'right'; c.fillText(`стр. ${pi + 1} из ${pages.length}`, M + CW, PH - M + 30); c.textAlign = 'left';
     const b64 = atob(pc.toDataURL('image/jpeg', 0.9).split(',')[1]), jpg = new Uint8Array(b64.length);
     for (let i = 0; i < b64.length; i++) jpg[i] = b64.charCodeAt(i);
@@ -1101,6 +1317,7 @@ function importMarks(text) {
   }
   const { pts, skip } = got;
   if (!pts.length) return 'В файле не нашлось строк с координатами.';
+  ensureObj();
   if (!order) { const g = cnt(pts, true), c = cnt(pts, false); order = g > c ? 'geo' : c > g ? 'cad' : S.axes; }
   const geo = order === 'geo', nIn = cnt(pts, geo);
   const parseT = s => { const m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/); if (m) { const d = new Date(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)); if (!isNaN(d)) return d.toISOString(); } const d = new Date(s); return s && !isNaN(d) ? d.toISOString() : ''; };
@@ -1112,16 +1329,16 @@ function importMarks(text) {
     let m = findMark(ex || { x, y });
     if (m) {
       let ch = false;
-      if (t && !m.t) { m.t = t; ch = true; }
+      if (t && !m.t) { m.t = t; m.by = C.me ? C.me.id : ''; ch = true; }
       if (p.note && !m.note) { m.note = p.note; ch = true; }
       if (p.n && !m.n) { m.n = p.n; ch = true; }
-      if (ch) m.u = now;
+      if (ch) touch(m);
       upd += ch;
       continue;
     }
     m = ex ? { x: ex.x, y: ex.y, z: Number.isFinite(ex.z) ? ex.z : p.z, k: ex.k, ln: ex.l >= 0 ? S.doc.layers[ex.l].name : '' } : { x, y, z: p.z, k: KIND.POINT, ln: '' };
-    Object.assign(m, { n: p.n, t0: now, u: now, t, note: p.done && t === now && p.tt ? (p.note ? p.note + '; ' : '') + 'время в файле: ' + p.tt : p.note });
-    MK.list.push(m); add++;
+    Object.assign(m, { id: rid(), by: t && C.me ? C.me.id : '', pb: C.me ? C.me.id : '', n: p.n, t0: now, u: now, t, note: p.done && t === now && p.tt ? (p.note ? p.note + '; ' : '') + 'время в файле: ' + p.tt : p.note });
+    MK.list.push(m); MK.o.dirty[m.id] = now; add++;
   }
   saveMarks();
   return `Добавлено ${add}, обновлено ${upd}` + (skip ? `, пропущено строк без координат ${skip}` : '') + '.' + (nIn < pts.length ? ` ${nIn ? 'Вне чертежа ' + (pts.length - nIn) + ' из ' + pts.length : 'Ни одна точка не попала на чертёж: проверьте, тот ли это файл'}.` : '');
@@ -1158,6 +1375,16 @@ function openPanel(kind) {
       <ul class="list" id="mkl"></ul>
       <div class="pf"><p class="sv" id="mksv"></p><div class="act"><button class="btn" data-act="mksave">Сохранить таблицу</button><button class="btn" data-act="imp">Загрузить</button></div><p id="mkmsg">Отметки хранятся на этом устройстве, чертёж не меняется. Отчёт PDF и DXF лежат в меню, в разделе «Разбивка».</p></div>`;
     fillMarks();
+  } else if (kind === 'account' || kind === 'team' || kind === 'join') {
+    const title = { account: 'Облако', team: 'Объект', join: 'Приглашение' }[kind];
+    const foot = {
+      account: 'Пароля нет: ключ входа хранится в Связке ключей iCloud или в Google на Android и сам переезжает на новый телефон.',
+      team: 'Напарник откроет ссылку, войдёт по Face ID или отпечатку и откроет этот же чертёж. Отметки каждого видны всем, у каждого свой цвет.',
+      join: 'Чертёж остаётся у каждого свой и на сервер не отправляется, общие только отметки.'
+    }[kind];
+    panel.innerHTML = `<div class="ph"><h2>${title}</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div><div></div><div class="pbody" id="cb"></div><div class="pf">${foot}</div>`;
+    if (!signedIn() && passkeys()) { prepare('reg'); prepare('login'); }
+    ({ account: fillAccount, team: fillTeam, join: fillJoin })[kind]();
   } else {
     panel.innerHTML = `<div class="ph"><h2>Найти подпись</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>
       <div class="pr"><input id="q" type="search" placeholder="Номер точки или текст" aria-label="Текст для поиска" autocomplete="off"></div>
@@ -1168,6 +1395,134 @@ function openPanel(kind) {
   }
 }
 function closePanel() { S.panel = null; panel.hidden = true; panel.innerHTML = ''; }
+// ---- cloud panels: account, the object of the open drawing, an invitation ----
+let toastT = 0;
+function toast(msg, ms = 3500) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms); }
+const cerr = msg => { const e = $('cerr'); if (e) e.textContent = msg; };
+const pkErr = e => e && e.name === 'NotAllowedError' ? 'Вход отменён или время вышло. Нажмите ещё раз.'
+  : e && e.name === 'InvalidStateError' ? 'На этом телефоне уже есть вход в приложение. Нажмите «Войти».'
+  : e && e.name === 'NotSupportedError' ? 'Этот браузер не умеет входить по ключу. Обновите систему телефона.'
+  : e && e.offline ? 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.' : (e && e.message) || String(e);
+let pickCol = null;
+// a colour nobody in the object uses yet
+function freeColor() {
+  const used = new Set((S.join && S.join.info && S.join.info.colors) || (MK.o && MK.o.people || []).map(p => p.color | 0));
+  const i = PAL.findIndex((_, k) => !used.has(k));
+  return i < 0 ? 0 : i;
+}
+const swatches = sel => `<div class="sws" role="radiogroup" aria-label="Цвет ваших отметок">${PAL.map((p, i) => `<button class="swb" role="radio" data-col="${i}" aria-checked="${i === sel}" aria-label="${p[3]}" style="--c:${p[T.dark ? 1 : 0]}"></button>`).join('')}</div>`;
+function signUpForm(cta) {
+  if (pickCol == null) pickCol = freeColor();
+  return `<label class="fl">Как подписывать ваши отметки<input id="cname" maxlength="40" autocomplete="nickname" placeholder="Например, Семён" value="${esc(LS.get('dwgc.name', '') || '')}"></label>
+    <div class="fl">Цвет ваших отметок${swatches(pickCol)}</div>
+    <div class="act"><button class="btn pri" data-act="creg">${cta}</button></div>
+    <p class="fine">Уже входили на другом телефоне или в Safari? <button class="lnk" data-act="clogin">Войти</button></p>`;
+}
+const noKeys = '<p>Этот браузер не умеет входить по ключу. Обновите систему телефона или откройте приложение в Safari или Chrome.</p>';
+function fillAccount() {
+  const b = $('cb'); if (!b || S.panel !== 'account') return;
+  if (!passkeys()) { b.innerHTML = noKeys; return; }
+  if (!signedIn()) { b.innerHTML = `<p>Отметки будут сами сохраняться на сервере приложения, а напарники по объекту увидят их у себя. Вход по Face ID или отпечатку.</p>${signUpForm('Создать вход')}<p class="err" id="cerr"></p>`; return; }
+  const me = people().get(C.me.id), mine = C.me.color | 0;
+  b.innerHTML = `<p class="cst">${esc(cloudHint().replace(/^./, c => c.toUpperCase()))}.</p>
+    <label class="fl">Имя на ваших отметках<input id="cname" maxlength="40" value="${esc(C.me.name)}"></label>
+    <div class="fl">Цвет ваших отметок${swatches(mine)}${me && me.c !== mine ? `<span>В этом объекте ${PAL[mine][3]} уже занят, ваши отметки здесь ${PAL[me.c][3].replace(/ый$/, 'ые').replace(/ий$/, 'ие').replace(/ой$/, 'ые')}.</span>` : ''}</div>
+    <div class="act"><button class="btn" data-act="csync">Синхронизировать сейчас</button><button class="btn" data-act="cout">Выйти на этом телефоне</button></div>
+    <p class="err" id="cerr"></p>`;
+}
+function teamHint() {
+  if (!signedIn()) return 'общие отметки с напарником на одном объекте';
+  if (!S.doc || S.doc.sample) return 'для своего чертежа, не для примера';
+  if (!inCloud()) return 'пригласите напарника по ссылке';
+  const ppl = (MK.o.people || []).filter(p => p.member && p.id !== C.me.id).map(p => p.name);
+  return ppl.length ? 'вы и ' + ppl.join(', ') : 'пока только вы, пригласите напарника';
+}
+function fillTeam() {
+  const b = $('cb'); if (!b || S.panel !== 'team') return;
+  if (!signedIn()) { b.innerHTML = `<p>Чтобы видеть отметки друг друга, оба включают облако и работают в одном объекте. Объект — это чертёж и все его версии.</p><div class="act"><button class="btn pri" data-act="goacc">Включить облако</button></div>`; return; }
+  if (!S.doc || S.doc.sample) { b.innerHTML = '<p>Откройте свой чертёж: работать вдвоём можно с ним, а не с примером.</p>'; return; }
+  const P = people(), me = C.me.id, o = MK.o, cloud = inCloud();
+  const ppl = cloud && o.people.length ? o.people.filter(p => p.member) : [{ id: me, name: C.me.name, color: C.me.color }];
+  b.innerHTML = `${cloud ? `<label class="fl">Название объекта<input id="oname" maxlength="80" value="${esc(o.name)}"></label>` : `<div class="fl">Объект<b>${esc(o ? o.name : fileBase())}</b></div>`}
+    <p class="fine">К объекту привязан чертёж «${esc(MK.file)}». Его версии с тем же именем файла подхватятся сами.</p>
+    <div class="fl">Участники<ul class="ppl">${ppl.map(p => { const q = P.get(p.id); return `<li><i style="background:${PAL[q ? q.c : p.color | 0][T.dark ? 1 : 0]}"></i>${esc(q ? q.name : p.name)}${p.id === me ? ' (вы)' : ''}</li>`; }).join('')}</ul></div>
+    <div class="act"><button class="btn pri" data-act="oinv">Пригласить напарника</button>${C.objects.some(x => x.id !== MK.oid) || cloud ? '<button class="btn" data-act="opick">Другой объект</button>' : ''}</div>
+    <div id="olink"></div><div id="opk"></div><p class="err" id="cerr"></p>`;
+  if (cloud) preInvite();
+}
+// the invite code is fetched ahead, so a tap opens the share sheet at once
+let inv = null;
+const inviteUrl = code => location.origin + location.pathname + '#join=' + code;
+function preInvite() { const oid = MK.oid; if (inv && inv.oid === oid) return; const me = inv = { oid, url: '' }; inviteCode(oid).then(c => { me.url = inviteUrl(c); }).catch(() => { if (inv === me) inv = null; }); }
+const inviteText = () => `Присоединяйся к объекту «${MK.o ? MK.o.name : fileBase()}»: там видно, какие точки уже вынесены и кем.`;
+async function doInvite() {
+  let url = inv && inv.oid === MK.oid && inv.url;
+  if (url && matchMedia('(pointer: coarse)').matches && navigator.share) {
+    try { await navigator.share({ title: 'Отметки выноса', text: inviteText(), url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  if (!url) {
+    try {
+      ensureObj();
+      if (!MK.o.cloud) { await promote(); saveMarks(true); fillTeam(); }
+      url = inviteUrl(await inviteCode(MK.oid)); inv = { oid: MK.oid, url };
+    } catch (e) { cerr(pkErr(e)); return; }
+  }
+  $('olink').innerHTML = `<p class="linkbox">${esc(url)}</p><div class="act">${navigator.share ? '<button class="btn pri" data-act="oshare">Отправить ссылку</button>' : ''}<button class="btn" data-act="ocopy">Копировать ссылку</button></div>`;
+}
+function pickObject() {
+  const list = C.objects.filter(o => o.id !== MK.oid);
+  $('opk').innerHTML = `<ul class="olist">${list.map(o => `<li><button data-oid="${esc(o.id)}"><b>${esc(o.name)}</b><small>${o.n > 1 ? 'участников: ' + o.n : 'только вы'}${o.files.length ? ' · ' + esc(o.files.slice(0, 2).join(', ')) : ''}</small></button></li>`).join('')}<li><button data-act="onew"><b>Новый объект</b><small>отдельно от остальных, только этот чертёж</small></button></li></ul>`;
+}
+function fillJoin() {
+  const b = $('cb'), j = S.join; if (!b || S.panel !== 'join' || !j) return;
+  if (j.err) { b.innerHTML = `<p class="err">${esc(j.err)}</p>`; return; }
+  if (!j.info) { b.innerHTML = '<p>Загружаю приглашение…</p>'; return; }
+  if (j.done) {
+    b.innerHTML = `<p><b>Вы в объекте «${esc(j.name)}».</b></p>` + (j.here ? '<p>Отметки участников уже на этом чертеже.</p>'
+      : `<p>Откройте чертёж этого объекта, тот, что вам прислали. Отметки участников появятся на нём сами.</p><div class="act"><button class="btn pri" data-act="open">Открыть чертёж</button>${S.doc && !S.doc.sample ? `<button class="btn" data-act="ohere">Это открытый «${esc(fileBase())}»</button>` : ''}</div>`);
+    return;
+  }
+  const intro = `<p>${j.info.owner ? esc(j.info.owner) + ' зовёт вас' : 'Вас зовут'} на объект <b>«${esc(j.info.name)}»</b>. Там видно, какие точки уже вынесены и кем.</p>`;
+  if (!passkeys()) { b.innerHTML = intro + noKeys; return; }
+  b.innerHTML = intro + (signedIn() ? `<div class="act"><button class="btn pri" data-act="cjoin">Присоединиться как ${esc(C.me.name)}</button></div>` : signUpForm('Создать вход и присоединиться')) + '<p class="err" id="cerr"></p>';
+}
+async function doRegister() {
+  const inp = $('cname'), name = (inp && inp.value || '').trim();
+  if (!name) { cerr('Напишите имя: оно будет на ваших отметках и в отчёте.'); if (inp) inp.focus(); return; }
+  LS.set('dwgc.name', name); cerr('');
+  try { await signUp(name, pickCol == null ? 0 : pickCol); } catch (e) { cerr(pkErr(e)); prepare('reg'); return; }
+  afterSignIn();
+}
+async function doLogin() {
+  cerr('');
+  try { await signIn(); } catch (e) { cerr(pkErr(e)); prepare('login'); return; }
+  afterSignIn();
+}
+async function afterSignIn() {
+  syncState = '';
+  toast(`Вы вошли как ${C.me.name}. Отметки сохраняются в облаке.`);
+  // the open drawing goes into a cloud object that already knows this file
+  if (S.doc && !S.doc.sample && (!MK.o || MK.oid.startsWith('L'))) { const o = C.objects.find(x => x.files.includes(MK.file)); if (o) switchObject(o.id, true); }
+  if (S.panel === 'join' && S.join && !S.join.done) await doJoin();
+  else if (S.panel === 'account') fillAccount();
+  else if (S.panel === 'team') fillTeam();
+  badge(); showCard(); req(); syncSoon(100);
+  if (!menu.hidden) renderMenu();
+}
+async function doJoin() {
+  const j = S.join; if (!j) return;
+  try {
+    const obj = await join(j.code);
+    Object.assign(j, { done: true, oid: obj.id, name: obj.name, here: !!(S.doc && !S.doc.sample && obj.files.includes(MK.file)) });
+    if (j.here) switchObject(obj.id); else { S.joinNext = obj.id; LS.set('dwgc.joinNext', obj.id); }
+    fillJoin();
+  } catch (e) { cerr(pkErr(e)); }
+}
+// my name or colour changed: show it at once, the server copy of the people comes with the next sync
+function meChanged() {
+  if (MK.o && MK.o.people) for (const p of MK.o.people) if (p.id === C.me.id) { p.name = C.me.name; p.color = C.me.color; }
+  showCard(); req(); if (S.panel === 'account') fillAccount(); if (!menu.hidden) renderMenu();
+}
 function fillOs() {
   $('osl').innerHTML = OSM.map(([key, k, name, desc]) => `<li><label><input type="checkbox" data-os="${key}"${S.os[key] ? ' checked' : ''}${S.os.on ? '' : ' disabled'}><svg class="og" viewBox="0 0 24 24" aria-hidden="true"><path d="${glyphD(k, 12, 12, 6.5)}"/></svg><span>${name}<small>${desc}</small></span></label></li>`).join('');
 }
@@ -1187,9 +1542,29 @@ function fillSearch() {
   $('res').innerHTML = hits.length ? hits.slice(0, 80).map(([, , i]) => { const t = d.texts[i]; return `<li><button data-t="${i}"><span>${esc(t.s.replace(/\n/g, ' '))}</span><em>${esc(d.layers[t.l].name)}</em></button></li>`; }).join('') + (hits.length > 80 ? `<li class="empty">и ещё ${num(hits.length - 80)}</li>` : '') : '<li class="empty">Ничего не найдено</li>';
 }
 panel.addEventListener('click', e => {
-  const b = e.target.closest('[data-act],[data-t],[data-mk],[data-mkf]'); if (!b) return;
-  const d = S.doc;
-  if (b.dataset.act === 'close') closePanel();
+  const b = e.target.closest('[data-act],[data-t],[data-mk],[data-mkf],[data-col],[data-oid]'); if (!b) return;
+  const d = S.doc, a = b.dataset.act;
+  if (a === 'close') closePanel();
+  else if (b.dataset.col != null) {
+    const c = +b.dataset.col;
+    for (const x of panel.querySelectorAll('.swb')) x.setAttribute('aria-checked', String(x === b));
+    if (signedIn() && S.panel === 'account') updateMe({ color: c }).then(meChanged).catch(er => cerr(pkErr(er)));
+    else pickCol = c;
+  }
+  else if (a === 'creg') doRegister();
+  else if (a === 'clogin') doLogin();
+  else if (a === 'cjoin') doJoin();
+  else if (a === 'csync') syncNow();
+  else if (a === 'cout') { if (confirm('Выйти из облака на этом телефоне? Отметки останутся на телефоне и в облаке.')) signOut().then(() => { syncState = ''; badge(); fillAccount(); showCard(); req(); }); }
+  else if (a === 'goacc') openPanel('account');
+  else if (a === 'oinv') doInvite();
+  else if (a === 'oshare') { const url = inv && inv.url; if (url) navigator.share({ title: 'Отметки выноса', text: inviteText(), url }).catch(() => { }); }
+  else if (a === 'ocopy') { const url = inv && inv.url; if (url) navigator.clipboard.writeText(url).then(() => toast('Ссылка скопирована'), () => toast('Не удалось скопировать, выделите ссылку вручную')); }
+  else if (a === 'opick') pickObject();
+  else if (a === 'onew') createObject(fileBase(), MK.file).then(o => { switchObject(o.id); fillTeam(); toast(`Чертёж привязан к новому объекту «${o.name}»`); }).catch(er => cerr(pkErr(er)));
+  else if (b.dataset.oid) { const o = C.objects.find(x => x.id === b.dataset.oid); switchObject(b.dataset.oid); fillTeam(); if (o) toast(`Чертёж привязан к объекту «${o.name}»`); }
+  else if (a === 'open') $('file').click();
+  else if (a === 'ohere' && S.join && S.join.oid) { switchObject(S.join.oid); S.joinNext = null; LS.del('dwgc.joinNext'); S.join.here = true; fillJoin(); }
   else if (b.dataset.mkf) { MK.f = b.dataset.mkf; fillMarks(); }
   else if (b.dataset.mk != null) { const m = MK.list[+b.dataset.mk]; if (m) goMark(m); }
   else if (b.dataset.act === 'mksave') saveTable();
@@ -1210,6 +1585,8 @@ panel.addEventListener('change', e => {
   if (i != null) { S.doc.layers[+i].on = t.checked; S.ver++; req(); }
   if (t.dataset.os) { S.os[t.dataset.os] = t.checked; saveOs(); }
   if (t.id === 'osOn') { S.os.on = t.checked; saveOs(); fillOs(); }
+  if (t.id === 'cname') { const v = t.value.trim(); if (signedIn() && S.panel === 'account') { if (v) updateMe({ name: v }).then(meChanged).catch(er => cerr(pkErr(er))); } else LS.set('dwgc.name', v); }
+  if (t.id === 'oname') { const v = t.value.trim(), oid = MK.oid; if (v && inCloud()) renameObject(oid, v).then(() => { const o = C.objects.find(x => x.id === oid); if (o) o.name = v; LS.set('dwgc.objs', C.objects); if (MK.oid === oid) { MK.o.name = v; saveMarks(true); } toast('Объект переименован'); }).catch(er => cerr(pkErr(er))); }
   if (t.id === 'mkShow') { MK.show = t.checked; try { localStorage.setItem('dwgc.mkshow', MK.show ? '1' : '0'); } catch (er) { } req(); }
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && S.panel) closePanel(); });
@@ -1240,6 +1617,8 @@ const ICON = {
   sheet: '<path d="M3.5 5.5h17v14h-17z"/><path d="M3.5 15l5-4 4 3 3-2 5 4"/><circle cx="15.5" cy="9.5" r="2"/>',
   pin: '<circle cx="12" cy="12" r="7.5"/><path d="M8.6 12.2l2.4 2.4 4.5-4.8"/>',
   upload: '<path d="M12 15.5V4M7.5 8.5 12 4l4.5 4.5M4 14.5V20h16v-5.5"/>',
+  cloud: '<path d="M7 18.5h10.5a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.6 9.2 4.7 4.7 0 0 0 7 18.5z"/>',
+  team: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5"/><circle cx="16.8" cy="9.2" r="2.5"/><path d="M16 14.1c2.5-.2 4.3 1.4 4.7 4.9"/>',
   flag: '<path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 4 2.5 4H6"/>'
 };
 const MENU = [
@@ -1248,11 +1627,15 @@ const MENU = [
   ]],
   ['Разбивка', [
     { id: 'stake', icon: 'flag', label: 'Отметки выноса', hint: () => { const n = MK.list.length, d = MK.list.filter(m => m.t).length; return n ? `вынесено ${d}, осталось ${n - d}` : 'какие точки уже вынесены, а какие нет'; }, run: () => openPanel('stake') },
-    { id: 'mksave', icon: 'save', label: 'Сохранить таблицу', hint: saveHint, state: () => { const n = MK.list.length ? unsaved() : 0; return n ? String(n) : ''; }, off: () => !MK.list.length, run: saveTable },
+    { id: 'mksave', icon: 'save', label: 'Сохранить таблицу', hint: () => inCloud() ? 'таблица для Excel, копия уже в облаке' : saveHint(), state: () => { const n = MK.list.length && !inCloud() ? unsaved() : 0; return n ? String(n) : ''; }, off: () => !MK.list.length, run: saveTable },
     { id: 'mkpdf', icon: 'doc', label: 'Отчёт PDF', hint: () => 'схема и таблица точек с временем выноса', off: () => !MK.list.length, run: reportPdf },
     { id: 'mkdwg', icon: 'sheet', label: 'Чертёж с отметками', hint: () => S.doc && S.doc.sample ? 'только для открытого файла, не для примера' : 'весь чертёж в DXF, открывается в AutoCAD', off: () => !MK.list.length || !S.doc || !S.doc.file, run: drawingDxf },
     { id: 'mkdxf', icon: 'pin', label: 'Только отметки в DXF', hint: () => 'вставить в свой чертёж в AutoCAD', off: () => !MK.list.length, run: () => shareFile(`${fileBase()} вынос ${ymd()}.dxf`, 'application/dxf', marksDxf()) },
     { id: 'mkload', icon: 'upload', label: 'Загрузить таблицу', hint: () => 'сохранённые отметки или каталог координат', run: () => $('mkfile').click() }
+  ]],
+  ['Вместе', [
+    { id: 'cloud', icon: 'cloud', label: () => signedIn() ? 'Облако: ' + C.me.name : 'Облако', hint: cloudHint, state: () => signedIn() && (syncState === 'offline' || syncState === 'error') && pending() ? String(pending()) : '', when: () => !!CLOUD, run: () => openPanel('account') },
+    { id: 'team', icon: 'team', label: () => inCloud() ? `Объект «${MK.o.name}»` : 'Работа вдвоём', hint: teamHint, when: () => !!CLOUD, off: () => !S.doc || S.doc.sample, run: () => openPanel('team') }
   ]],
   ['Чертёж', [
     { id: 'fit', icon: 'fit', label: 'Показать весь чертёж', hint: () => 'вписать чертёж в экран', run: () => { S.hi = null; fit(); } },
@@ -1269,9 +1652,9 @@ const MENU = [
 ];
 const menu = $('menu'), menuBtn = $('menuBtn');
 function renderMenu() {
-  menu.innerHTML = MENU.map(([sec, items]) => `<div class="msec">${sec}</div>` + items.map(it => {
+  menu.innerHTML = MENU.map(([sec, all]) => [sec, all.filter(it => !it.when || it.when())]).filter(([, items]) => items.length).map(([sec, items]) => `<div class="msec">${sec}</div>` + items.map(it => {
     const st = it.state ? it.state() : '';
-    return `<button class="mi" role="menuitem" data-m="${it.id}"${it.off && it.off() ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[it.icon]}</svg><span><b>${it.label}</b><small>${esc(it.hint())}</small></span>${st ? `<em>${st}</em>` : ''}</button>`;
+    return `<button class="mi" role="menuitem" data-m="${it.id}"${it.off && it.off() ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[it.icon]}</svg><span><b>${esc(typeof it.label === 'function' ? it.label() : it.label)}</b><small>${esc(it.hint())}</small></span>${st ? `<em>${st}</em>` : ''}</button>`;
   }).join('')).join('');
 }
 function openMenu() { closePanel(); renderMenu(); menu.hidden = false; menuBtn.setAttribute('aria-expanded', 'true'); }
@@ -1467,6 +1850,17 @@ function sampleDb() {
 readTheme();
 const smp = flatten(sampleDb());
 setDoc(smp, 'Пример чертежа', true);
+if (CLOUD) {
+  S.joinNext = LS.get('dwgc.joinNext', null);
+  const jm = location.hash.match(/join=([A-Za-z0-9_-]{8,40})/);
+  if (jm) {
+    S.join = { code: jm[1] };
+    history.replaceState(null, '', location.pathname + location.search);
+    openPanel('join');
+    inviteInfo(jm[1]).then(i => { S.join.info = i; fillJoin(); }).catch(e => { S.join.err = e.offline ? 'Нет связи с сервером. Откройте ссылку ещё раз, когда появится интернет.' : e.message; fillJoin(); });
+  }
+  if (signedIn()) refreshMe().then(() => { if (!menu.hidden) renderMenu(); }).catch(e => { if (e.status === 401) { forget(); badge(); } });
+}
 requestAnimationFrame(() => {
   fit();
   const sn = S.doc.snaps, ox = 2195400 + 30.006, oy = 470200 + 11.989;

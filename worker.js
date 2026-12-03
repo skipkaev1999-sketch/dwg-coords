@@ -102,7 +102,7 @@ const enc = {
   ascii: s => s.replace(/[^\x00-\x7f]/gu, esc16)
 };
 const num = v => { v = Number.isFinite(v) ? v : 0; const s = v.toFixed(8).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
-// P: { marks: [{ x, y, z, done, t1, t2 }], h: text height, r: circle radius, layers: [staked, to stake], colors: [aci, aci] }
+// P: { marks: [{ x, y, z, L: layer, t1, t2 }], h: text height, r: circle radius, layers: [{ name, aci }] }
 export function mergeMarks(bytes, P) {
   const s = binStr(bytes);
   const NL = s.indexOf('\r\n') >= 0 ? '\r\n' : '\n';
@@ -141,12 +141,11 @@ export function mergeMarks(bytes, P) {
       if (c === 2) { names.add(v); if (v === '0') l0 = cur; }
       cur[c] = v;
     }
-    for (let k = 0; k < 2; k++) {
-      const name = P.layers[k];
+    for (const { name, aci } of P.layers) {
       if (names.has(E(name))) continue;
       g(0, 'LAYER');
       if (modern) { g(5, H()); if (th) g(330, th); g(100, 'AcDbSymbolTableRecord'); g(100, 'AcDbLayerTableRecord'); }
-      g(2, name); g(70, 0); g(62, P.colors[k]); g(6, modern ? 'Continuous' : 'CONTINUOUS');
+      g(2, name); g(70, 0); g(62, aci); g(6, modern ? 'Continuous' : 'CONTINUOUS');
       if (modern) { g(370, -3); if (l0 && l0[390]) g(390, l0[390]); if (l0 && l0[347]) g(347, l0[347]); }
     }
     layIns = end.index + 1; layText = out.join(NL) + (out.length ? NL : ''); out.length = 0;
@@ -160,7 +159,7 @@ export function mergeMarks(bytes, P) {
   }
   const head = (type, sub, layer) => { g(0, type); if (modern) { g(5, H()); g(330, ms); g(100, 'AcDbEntity'); } g(8, layer); if (modern) g(100, sub); };
   for (const m of P.marks) {
-    const L = P.layers[m.done ? 0 : 1];
+    const L = m.L;
     head('POINT', 'AcDbPoint', L); g(10, num(m.x)); g(20, num(m.y)); g(30, num(m.z));
     head('CIRCLE', 'AcDbCircle', L); g(10, num(m.x)); g(20, num(m.y)); g(30, 0); g(40, num(P.r));
     const text = (str, x, y, h) => { head('TEXT', 'AcDbText', L); g(10, num(x)); g(20, num(y)); g(30, 0); g(40, num(h)); g(1, str.replace(/[\r\n]+/g, ' ')); if (modern) g(100, 'AcDbText'); };

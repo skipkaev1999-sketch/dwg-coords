@@ -1,0 +1,12 @@
+name = "dwg-coords"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+# sites allowed to call the API: the app on GitHub Pages and a local copy for testing
+ORIGINS = "https://skipkaev1999-sketch.github.io,http://localhost:8765"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dwg-coords"
+database_id = "00000000-0000-0000-0000-000000000000"
