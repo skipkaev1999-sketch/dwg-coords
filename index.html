@@ -210,7 +210,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 </div>
 <script type="module">
 import { flatten, KIND, INK } from './geom.js';
-import { PAL, LS, C, initCloud, signedIn, passkeys, prepare, signUp, signIn, signOut, forget, refreshMe, updateMe, createObject, inviteInfo, join, inviteCode, renameObject, leaveObject, addFile, syncStore, createDir, moveItem, deleteItem, listVersions, uploadFile, downloadFile } from './cloud.js';
+import { PAL, LS, C, initCloud, signedIn, passkeys, prepare, signUp, signIn, signOut, forget, refreshMe, updateMe, createObject, inviteInfo, join, inviteCode, renameObject, leaveObject, addFile, syncStore, createDir, moveItem, deleteItem, listVersions, uploadFile, downloadFile } from './api.js';
 {
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), card = $('card'), panel = $('panel');
