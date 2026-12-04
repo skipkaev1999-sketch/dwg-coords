@@ -9,4 +9,4 @@ ORIGINS = "https://skipkaev1999-sketch.github.io,http://localhost:8765"
 [[d1_databases]]
 binding = "DB"
 database_name = "dwg-coords"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "d6b67202-148e-4abe-aafa-d6b43485cf8d"

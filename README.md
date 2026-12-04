@@ -30,7 +30,7 @@
 
 Отметки одного чертежа и его версий собраны в объект. В пункте «Объект» можно пригласить напарника ссылкой: он открывает её, входит и открывает тот же чертёж. Дальше оба видят отметки друг друга, у каждого свой цвет, а имя того, кто вынес точку, видно в карточке, списке, отчёте, таблице и DXF. Если двое отметили одну и ту же точку, она остаётся одной отметкой. Сервер записывает каждое изменение в журнал со своим временем, его не правит ни один телефон. Сами чертежи на сервер не попадают.
 
-Сервер лежит в папке `server/`: Cloudflare Worker и база D1. Чтобы поднять свой, нужен бесплатный аккаунт Cloudflare: `npx wrangler d1 create dwg-coords`, номер базы в `server/wrangler.toml`, `npx wrangler d1 execute DB --remote --file=schema.sql`, `npx wrangler deploy`. Адрес сервера прописывается в константе `CLOUD` в `index.html`, адрес сайта в `ORIGINS` в `wrangler.toml`.
+Сервер лежит в папке `server/`: Cloudflare Worker и база D1, работает по адресу https://dwg-coords.dwg-coords.workers.dev. Чтобы поднять свой, нужен бесплатный аккаунт Cloudflare: `npx wrangler d1 create dwg-coords`, номер базы в `server/wrangler.toml`, `npx wrangler d1 execute DB --remote --file=schema.sql`, `npx wrangler deploy`. Адрес сервера прописывается в константе `CLOUD` в `index.html`, адрес сайта в `ORIGINS` в `wrangler.toml`.
 
 ## Как устроено
 

@@ -908,7 +908,7 @@ function drawMarks(c, s, tx, ty, w, h, all) {
 }
 // ---- the cloud: every change goes to the server by itself, other people's changes come back ----
 // the server of the app; a copy elsewhere (the claude.ai viewer, a local file) works without it
-const CLOUD = location.hostname === 'localhost' ? 'http://127.0.0.1:8787' : location.hostname === 'skipkaev1999-sketch.github.io' ? '' : '';
+const CLOUD = location.hostname === 'localhost' ? 'http://127.0.0.1:8787' : location.hostname === 'skipkaev1999-sketch.github.io' ? 'https://dwg-coords.dwg-coords.workers.dev' : '';
 if (CLOUD) initCloud(CLOUD);
 let syncT = 0, syncing = false, syncAgain = false, syncState = '', syncErr = '', lastSync = 0;
 function syncSoon(ms = 1500) { if (!signedIn()) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
