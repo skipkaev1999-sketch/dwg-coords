@@ -19,6 +19,10 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 const str = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
 const num = v => v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v;
 const EPS = 6e-4, COLORS = 8, TTL = 5 * 60e3, MAXCH = 500;
+// the people of an object: members in the order they joined, then those who left but staked marks
+const PEOPLE = `SELECT u.id, u.name, u.color, m.joined FROM users u LEFT JOIN members m ON m.user_id = u.id AND m.object_id = ?1
+  WHERE m.object_id IS NOT NULL OR u.id IN (SELECT staker FROM marks WHERE object_id = ?1 AND staker IS NOT NULL)
+  ORDER BY m.joined IS NULL, m.joined`;
 
 export default {
   async fetch(req, env) {
@@ -89,7 +93,13 @@ async function route(req, db, url, origin) {
   if (mm && m === 'GET') {
     const o = await db.prepare('SELECT o.id, o.name, u.name AS owner, (SELECT count(*) FROM members x WHERE x.object_id = o.id) AS n FROM objects o LEFT JOIN users u ON u.id = o.owner WHERE o.invite = ?').bind(mm[1]).first();
     if (!o) fail(404, 'приглашение не найдено, попросите новую ссылку');
-    const colors = (await db.prepare('SELECT u.color FROM members m JOIN users u ON u.id = m.user_id WHERE m.object_id = ?').bind(o.id).all()).results.map(r => r.color);
+    // colours as the phones show them: everyone keeps their own, a clash goes to whoever joined later
+    const colors = [];
+    for (const r of (await db.prepare(PEOPLE).bind(o.id).all()).results) {
+      let c = (r.color | 0) % COLORS;
+      if (colors.includes(c)) { const f = [...Array(COLORS).keys()].find(i => !colors.includes(i)); if (f !== undefined) c = f; }
+      colors.push(c);
+    }
     return json({ name: o.name, owner: o.owner || '', n: o.n, colors });
   }
 
@@ -173,9 +183,7 @@ async function sync(db, oid, me, body) {
   const rows = (await db.prepare(`SELECT * FROM marks WHERE object_id = ? AND seq > ? ${since ? '' : "AND st != 'del'"} ORDER BY seq LIMIT 5000`).bind(oid, since).all()).results;
   const top = await db.prepare('SELECT max(seq) AS s FROM marks WHERE object_id = ?').bind(oid).first();
   const more = rows.length === 5000;
-  const people = (await db.prepare(`SELECT u.id, u.name, u.color, m.joined FROM users u LEFT JOIN members m ON m.user_id = u.id AND m.object_id = ?1
-      WHERE m.object_id IS NOT NULL OR u.id IN (SELECT staker FROM marks WHERE object_id = ?1 AND staker IS NOT NULL)
-      ORDER BY m.joined IS NULL, m.joined`).bind(oid).all()).results.map(r => ({ id: r.id, name: r.name, color: r.color, member: r.joined != null }));
+  const people = (await db.prepare(PEOPLE).bind(oid).all()).results.map(r => ({ id: r.id, name: r.name, color: r.color, member: r.joined != null }));
   const o = await db.prepare('SELECT name FROM objects WHERE id = ?').bind(oid).first();
   return { alias, marks: rows.map(out), cursor: more ? rows[rows.length - 1].seq : Math.max(since, top && top.s || 0), more, people, name: o && o.name };
 }
@@ -191,17 +199,26 @@ async function apply(db, oid, me, c, alias) {
     if (st === 'del') return; // removed before it ever reached the server
     const x = num(c.x), y = num(c.y);
     if (x === null || y === null) return;
-    cur = await db.prepare("SELECT * FROM marks WHERE object_id = ? AND st != 'del' AND x BETWEEN ? AND ? AND y BETWEEN ? AND ? LIMIT 1").bind(oid, x - EPS, x + EPS, y - EPS, y + EPS).first();
-    if (cur) { alias[id] = cur.id; merge = true; }
-    else {
-      if (await db.prepare('SELECT 1 FROM marks WHERE id = ?').bind(id).first()) { const nid = rnd(16); alias[id] = nid; id = nid; }
-      const now = Date.now(), done = st === 'done', t = done ? str(c.t, 40) || new Date(now).toISOString() : '';
-      await write(db, [
-        'INSERT INTO marks (id, object_id, x, y, z, k, ln, n, note, st, t, ts, t0, staker, planner, editor, srv, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT value FROM counters WHERE name = \'seq\'))',
-        [id, oid, x, y, num(c.z), num(c.k), str(c.ln, 120), str(c.n, 40), str(c.note, 300), st, t, done ? now : null, str(c.t0, 40), done ? me.id : null, me.id, me.id, now]
-      ], [oid, id, me.id, done ? 'done' : 'plan', t || str(c.t0, 40), now, x, y, str(c.n, 40), str(c.note, 300)]);
-      return;
-    }
+    const cid = id;
+    if (await db.prepare('SELECT 1 FROM marks WHERE id = ?').bind(id).first()) { id = rnd(16); alias[cid] = id; }
+    const now = Date.now(), done = st === 'done', t = done ? str(c.t, 40) || new Date(now).toISOString() : '';
+    // the check for a live mark at the same spot and the insert are one statement, so two phones at once cannot double a point;
+    // the log line is written only when the mark went in
+    const r = await db.batch([
+      db.prepare("UPDATE counters SET value = value + 1 WHERE name = 'seq'"),
+      db.prepare(`INSERT INTO marks (id, object_id, x, y, z, k, ln, n, note, st, t, ts, t0, staker, planner, editor, srv, seq)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT value FROM counters WHERE name = 'seq')
+        WHERE NOT EXISTS (SELECT 1 FROM marks WHERE object_id = ? AND st != 'del' AND x BETWEEN ? AND ? AND y BETWEEN ? AND ?)`)
+        .bind(id, oid, x, y, num(c.z), num(c.k), str(c.ln, 120), str(c.n, 40), str(c.note, 300), st, t, done ? now : null, str(c.t0, 40), done ? me.id : null, me.id, me.id, now, oid, x - EPS, x + EPS, y - EPS, y + EPS),
+      db.prepare(`INSERT INTO log (seq, object_id, mark_id, user_id, act, t, srv, x, y, n, note)
+        SELECT (SELECT value FROM counters WHERE name = 'seq'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM marks WHERE id = ? AND seq = (SELECT value FROM counters WHERE name = 'seq'))`)
+        .bind(oid, id, me.id, done ? 'done' : 'plan', t || str(c.t0, 40), now, x, y, str(c.n, 40), str(c.note, 300), id)
+    ]);
+    if (r[1].meta.changes) return;
+    // a live mark is already at this spot: the change joins it
+    cur = await db.prepare("SELECT * FROM marks WHERE object_id = ? AND st != 'del' AND x BETWEEN ? AND ? AND y BETWEEN ? AND ? ORDER BY seq LIMIT 1").bind(oid, x - EPS, x + EPS, y - EPS, y + EPS).first();
+    if (!cur) return;
+    alias[cid] = cur.id; merge = true;
   }
   const nx = { st: cur.st, t: cur.t || '', ts: cur.ts, staker: cur.staker, n: cur.n || '', note: cur.note || '' };
   const now = Date.now();

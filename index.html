@@ -144,6 +144,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .sws{display:flex;flex-wrap:wrap;gap:8px}
 .swb{width:36px;height:36px;border-radius:50%;border:3px solid var(--card);background:var(--c);box-shadow:0 0 0 1px var(--rule)}
 .swb[aria-checked=true]{box-shadow:0 0 0 3px var(--ink)}
+.swb:disabled{opacity:.2;cursor:not-allowed;box-shadow:0 0 0 1px var(--rule)}
+.fl span{font-size:13px}
 .lnk{border:0;background:none;padding:0;color:var(--acc-ink);font-weight:600;text-decoration:underline;min-height:0}
 .ppl{list-style:none;margin:0;padding:0;display:grid;gap:6px;color:var(--ink);font-size:16px}
 .ppl li{display:flex;align-items:center;gap:10px}
@@ -1405,16 +1407,20 @@ const pkErr = e => e && e.name === 'NotAllowedError' ? 'Вход отменён 
   : e && e.offline ? 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.' : (e && e.message) || String(e);
 let pickCol = null;
 // a colour nobody in the object uses yet
-function freeColor() {
-  const used = new Set((S.join && S.join.info && S.join.info.colors) || (MK.o && MK.o.people || []).map(p => p.color | 0));
-  const i = PAL.findIndex((_, k) => !used.has(k));
-  return i < 0 ? 0 : i;
+// colours already used by other people of the object: the one from the invitation, or the open one
+function takenColors() {
+  let t = new Set();
+  if (S.panel === 'join' && S.join && S.join.info) t = new Set(S.join.info.colors || []);
+  else if (inCloud()) for (const [id, p] of people()) if (!C.me || id !== C.me.id) t.add(p.c);
+  return t.size >= PAL.length ? new Set() : t;
 }
-const swatches = sel => `<div class="sws" role="radiogroup" aria-label="Цвет ваших отметок">${PAL.map((p, i) => `<button class="swb" role="radio" data-col="${i}" aria-checked="${i === sel}" aria-label="${p[3]}" style="--c:${p[T.dark ? 1 : 0]}"></button>`).join('')}</div>`;
+const freeColor = (t = takenColors()) => { const i = PAL.findIndex((_, k) => !t.has(k)); return i < 0 ? 0 : i; };
+const swatches = (sel, taken = new Set()) => `<div class="sws" role="radiogroup" aria-label="Цвет ваших отметок">${PAL.map((p, i) => `<button class="swb" role="radio" data-col="${i}" aria-checked="${i === sel}" aria-label="${p[3]}${taken.has(i) ? ', занят' : ''}" style="--c:${p[T.dark ? 1 : 0]}"${taken.has(i) ? ' disabled' : ''}></button>`).join('')}</div>${taken.size ? '<span>Бледные цвета уже заняты другими участниками объекта.</span>' : ''}`;
 function signUpForm(cta) {
-  if (pickCol == null) pickCol = freeColor();
+  const taken = takenColors();
+  if (pickCol == null || taken.has(pickCol)) pickCol = freeColor(taken);
   return `<label class="fl">Как подписывать ваши отметки<input id="cname" maxlength="40" autocomplete="nickname" placeholder="Например, Семён" value="${esc(LS.get('dwgc.name', '') || '')}"></label>
-    <div class="fl">Цвет ваших отметок${swatches(pickCol)}</div>
+    <div class="fl">Цвет ваших отметок${swatches(pickCol, taken)}</div>
     <div class="act"><button class="btn pri" data-act="creg">${cta}</button></div>
     <p class="fine">Уже входили на другом телефоне или в Safari? <button class="lnk" data-act="clogin">Войти</button></p>`;
 }
@@ -1423,10 +1429,10 @@ function fillAccount() {
   const b = $('cb'); if (!b || S.panel !== 'account') return;
   if (!passkeys()) { b.innerHTML = noKeys; return; }
   if (!signedIn()) { b.innerHTML = `<p>Отметки будут сами сохраняться на сервере приложения, а напарники по объекту увидят их у себя. Вход по Face ID или отпечатку.</p>${signUpForm('Создать вход')}<p class="err" id="cerr"></p>`; return; }
-  const me = people().get(C.me.id), mine = C.me.color | 0;
+  const me = people().get(C.me.id), mine = me ? me.c : C.me.color | 0;
   b.innerHTML = `<p class="cst">${esc(cloudHint().replace(/^./, c => c.toUpperCase()))}.</p>
     <label class="fl">Имя на ваших отметках<input id="cname" maxlength="40" value="${esc(C.me.name)}"></label>
-    <div class="fl">Цвет ваших отметок${swatches(mine)}${me && me.c !== mine ? `<span>В этом объекте ${PAL[mine][3]} уже занят, ваши отметки здесь ${PAL[me.c][3].replace(/ый$/, 'ые').replace(/ий$/, 'ие').replace(/ой$/, 'ые')}.</span>` : ''}</div>
+    <div class="fl">Цвет ваших отметок${swatches(mine, takenColors())}</div>
     <div class="act"><button class="btn" data-act="csync">Синхронизировать сейчас</button><button class="btn" data-act="cout">Выйти на этом телефоне</button></div>
     <p class="err" id="cerr"></p>`;
 }
@@ -1484,7 +1490,14 @@ function fillJoin() {
   }
   const intro = `<p>${j.info.owner ? esc(j.info.owner) + ' зовёт вас' : 'Вас зовут'} на объект <b>«${esc(j.info.name)}»</b>. Там видно, какие точки уже вынесены и кем.</p>`;
   if (!passkeys()) { b.innerHTML = intro + noKeys; return; }
-  b.innerHTML = intro + (signedIn() ? `<div class="act"><button class="btn pri" data-act="cjoin">Присоединиться как ${esc(C.me.name)}</button></div>` : signUpForm('Создать вход и присоединиться')) + '<p class="err" id="cerr"></p>';
+  // already signed in with a colour somebody here has: pick another one before joining
+  let pick = '';
+  if (signedIn()) {
+    const taken = takenColors();
+    if (taken.has(C.me.color | 0)) { if (pickCol == null || taken.has(pickCol)) pickCol = freeColor(taken); pick = `<div class="fl">Ваш цвет здесь уже занят, выберите другой${swatches(pickCol, taken)}</div>`; }
+    else pickCol = null;
+  }
+  b.innerHTML = intro + (signedIn() ? `${pick}<div class="act"><button class="btn pri" data-act="cjoin">Присоединиться как ${esc(C.me.name)}</button></div>` : signUpForm('Создать вход и присоединиться')) + '<p class="err" id="cerr"></p>';
 }
 async function doRegister() {
   const inp = $('cname'), name = (inp && inp.value || '').trim();
@@ -1512,6 +1525,7 @@ async function afterSignIn() {
 async function doJoin() {
   const j = S.join; if (!j) return;
   try {
+    if (pickCol != null && signedIn() && takenColors().has(C.me.color | 0)) await updateMe({ color: pickCol });
     const obj = await join(j.code);
     Object.assign(j, { done: true, oid: obj.id, name: obj.name, here: !!(S.doc && !S.doc.sample && obj.files.includes(MK.file)) });
     if (j.here) switchObject(obj.id); else { S.joinNext = obj.id; LS.set('dwgc.joinNext', obj.id); }
@@ -1852,13 +1866,17 @@ const smp = flatten(sampleDb());
 setDoc(smp, 'Пример чертежа', true);
 if (CLOUD) {
   S.joinNext = LS.get('dwgc.joinNext', null);
-  const jm = location.hash.match(/join=([A-Za-z0-9_-]{8,40})/);
-  if (jm) {
-    S.join = { code: jm[1] };
+  // an invitation in the address: when the app starts with it, and when the link opens in an app already running
+  const fromHash = () => {
+    const jm = location.hash.match(/join=([A-Za-z0-9_-]{8,40})/);
+    if (!jm) return;
+    const j = S.join = { code: jm[1] };
     history.replaceState(null, '', location.pathname + location.search);
-    openPanel('join');
-    inviteInfo(jm[1]).then(i => { S.join.info = i; fillJoin(); }).catch(e => { S.join.err = e.offline ? 'Нет связи с сервером. Откройте ссылку ещё раз, когда появится интернет.' : e.message; fillJoin(); });
-  }
+    closeMenu(); if (S.panel !== 'join') openPanel('join'); else fillJoin();
+    inviteInfo(jm[1]).then(i => { if (S.join === j) { j.info = i; fillJoin(); } }).catch(e => { if (S.join === j) { j.err = e.offline ? 'Нет связи с сервером. Откройте ссылку ещё раз, когда появится интернет.' : e.message; fillJoin(); } });
+  };
+  fromHash();
+  addEventListener('hashchange', fromHash);
   if (signedIn()) refreshMe().then(() => { if (!menu.hidden) renderMenu(); }).catch(e => { if (e.status === 401) { forget(); badge(); } });
 }
 requestAnimationFrame(() => {
