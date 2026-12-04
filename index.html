@@ -154,6 +154,26 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .olist button{display:flex;flex-direction:column;align-items:flex-start;width:100%;min-height:52px;padding:8px 4px;border:0;border-bottom:1px solid var(--rule);background:transparent;text-align:left}
 .olist small{color:var(--mut);font-size:13px}
 .linkbox{word-break:break-all;font-size:14px;background:var(--soft);border-radius:10px;padding:10px 12px;color:var(--ink)}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;padding:2px 10px 8px;font-size:15px}
+.crumbs button{min-height:40px;padding:0 6px;border:0;background:none;color:var(--acc-ink);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.crumbs b{padding:0 6px;font-weight:600}
+.crumbs>span{color:var(--mut)}
+.crumbs p{flex-basis:100%;margin:0 6px;color:var(--mut);font-size:14px}
+.crumbs p button{min-height:32px;padding:0 4px}
+.fi{width:22px;height:22px;fill:none;stroke:var(--acc-ink);stroke-width:1.8;stroke-linejoin:round;flex:none}
+.list li.fr{display:flex;align-items:center}
+.list li.fr>button:first-child{flex:1;width:auto}
+.list li.fr.on{background:var(--soft)}
+.list .more{width:44px;flex:none;justify-content:center;font-size:22px;line-height:1;color:var(--mut)}
+.list li.acts{padding:2px 8px 10px;background:var(--soft)}
+.list .btn{display:inline-flex;width:auto;min-height:44px;padding:0 14px;border:1px solid var(--rule);background:var(--card);font-weight:500}
+.list .btn:disabled{opacity:.45}
+.list li.sec{padding:14px 8px 4px;font-size:13px;color:var(--mut)}
+.list em.new{color:var(--acc-ink);font-weight:600}
+.list li.upl{padding:8px 8px 8px 40px}
+.list li.upl span{display:block}
+.mvl{list-style:none;margin:0;padding:0}
+.mvh{margin:8px 0 4px;font-size:14px;color:var(--mut)}
 #toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);max-width:min(440px,calc(100% - 24px));background:var(--house);color:var(--house-ink);border-radius:12px;padding:10px 16px;font-size:15px;box-shadow:0 8px 20px #0000004d;z-index:6;text-align:center}
 #toast[hidden]{display:none}
 /* Home Screen apps installed with a translucent status bar (iOS 26.1+ blurs it): keep the controls below the blur */
@@ -186,10 +206,11 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
   </main>
   <input type="file" id="file" hidden>
   <input type="file" id="mkfile" accept=".csv,.txt,text/csv,text/plain" hidden>
+  <input type="file" id="upfile" multiple hidden>
 </div>
 <script type="module">
 import { flatten, KIND, INK } from './geom.js';
-import { PAL, LS, C, initCloud, signedIn, passkeys, prepare, signUp, signIn, signOut, forget, refreshMe, updateMe, createObject, inviteInfo, join, inviteCode, renameObject, addFile, syncStore } from './cloud.js';
+import { PAL, LS, C, initCloud, signedIn, passkeys, prepare, signUp, signIn, signOut, forget, refreshMe, updateMe, createObject, inviteInfo, join, inviteCode, renameObject, leaveObject, addFile, syncStore, createDir, moveItem, deleteItem, listVersions, uploadFile, downloadFile } from './cloud.js';
 {
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), card = $('card'), panel = $('panel');
@@ -787,6 +808,13 @@ function loadMarks() {
       oid = 'L' + rid(); LS.set('dwgc.o:' + oid, o); map[f] = oid; LS.set('dwgc.map', map); LS.del('dwgc.mk:' + f);
     }
   }
+  // a drawing opened from the cloud has its own marks; ones made here on a copy from the phone join them
+  if (S.doc.cloud) {
+    const cid = S.doc.cloud.oid;
+    if (oid && oid.startsWith('L') && oid !== cid) { useObject(oid); switchObject(cid, true); return; }
+    if (oid !== cid) { map[f] = cid; LS.set('dwgc.map', map); }
+    useObject(cid); return;
+  }
   // a cloud object that already knows this file, or the one just joined by a link
   if (signedIn() && !S.doc.sample && (!oid || (oid.startsWith('L') && S.joinNext))) {
     const o = (S.joinNext && C.objects.find(x => x.id === S.joinNext)) || (!oid && C.objects.find(x => x.files.includes(f)));
@@ -796,7 +824,7 @@ function loadMarks() {
 }
 function useObject(oid) {
   MK.oid = oid || '';
-  MK.o = oid ? LS.get('dwgc.o:' + oid) || newStore(S.doc.sample ? 'Пример' : fileBase(), !oid.startsWith('L')) : null;
+  MK.o = oid ? LS.get('dwgc.o:' + oid) || newStore(S.doc.sample ? 'Пример' : (dwgOf(oid) || {}).name || fileBase(), !oid.startsWith('L')) : null;
   if (MK.o) { MK.o.dirty ||= {}; MK.o.gone ||= []; MK.o.people ||= []; }
   MK.list = MK.o ? MK.o.list : [];
   for (const m of MK.list) {
@@ -975,7 +1003,7 @@ const cloudLine = () => { const h = cloudHint(); return (MK.o && MK.o.cloud ? (s
 if (CLOUD) {
   addEventListener('online', () => syncSoon(300));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncSoon(300); });
-  setInterval(() => { if (document.visibilityState === 'visible' && signedIn() && MK.o && MK.o.cloud) syncNow(); }, 30000);
+  setInterval(() => { if (document.visibilityState === 'visible' && signedIn() && MK.o && MK.o.cloud) syncNow(); if (document.visibilityState === 'visible' && S.panel === 'files' && signedIn()) reload(); }, 30000);
 }
 // ---- the list, export and import ----
 const byName = (a, b) => (a.n || '￿').localeCompare(b.n || '￿', 'ru', { numeric: true });
@@ -1356,6 +1384,233 @@ $('mkfile').addEventListener('change', async e => {
   $('mkmsg').textContent = msg;
 });
 
+// ---------- drawings in the cloud: folders, uploads, and a copy on the phone to work without internet ----------
+function dwgOf(id) { return id ? C.objects.find(o => o.id === id) : null; }
+function dirOf(id) { return id ? C.dirs.find(d => d.id === id) : null; }
+function itemOf(id) { return dwgOf(id) || dirOf(id); }
+// the folders from the top down to this one
+function pathOf(id) { const out = []; let d = dirOf(id), k = 0; while (d && k++ < 50) { out.unshift(d); d = dirOf(d.parent); } return out; }
+const sizeTxt = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
+const byRu = (a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true });
+const seesTxt = root => { const ps = (C.people[root] || []).filter(p => !C.me || p.id !== C.me.id).map(p => p.name); return ps.length ? 'вы и ' + ps.join(', ') : 'только вы'; };
+// drawings opened once stay on the phone: the newest version opened of each
+const FC = 'dwgc-files', fkey = vid => new URL('__files/' + vid, location.href).href, onPhone = new Set();
+async function fcList() { try { const c = await caches.open(FC); onPhone.clear(); for (const r of await c.keys()) onPhone.add(r.url.split('/').pop()); } catch (e) { } }
+async function fcGet(vid) { try { const r = await (await caches.open(FC)).match(fkey(vid)); return r ? new Uint8Array(await r.arrayBuffer()) : null; } catch (e) { return null; } }
+// the copy of a drawing on the phone, whichever version it is
+async function fcFind(oid) {
+  try {
+    const c = await caches.open(FC);
+    for (const r of await c.keys()) { const h = await c.match(r); if (h && h.headers.get('x-oid') === oid) return { vid: r.url.split('/').pop(), data: new Uint8Array(await h.arrayBuffer()) }; }
+  } catch (e) { }
+  return null;
+}
+async function fcPut(vid, oid, data) {
+  try {
+    const c = await caches.open(FC);
+    await c.put(fkey(vid), new Response(data, { headers: { 'x-oid': oid } }));
+    onPhone.add(vid);
+    for (const r of await c.keys()) {
+      const id = r.url.split('/').pop(); if (id === vid) continue;
+      const h = await c.match(r); if (h && h.headers.get('x-oid') === oid) { await c.delete(r); onPhone.delete(id); }
+    }
+  } catch (e) { }
+}
+// the file from the phone if it is there, otherwise from the server
+async function fetchVer(oid, v, title) {
+  let data = await fcGet(v.id);
+  if (data) return data;
+  const n = S.dlN = (S.dlN || 0) + 1;
+  xShow(title, `${v.name}, ${sizeTxt(v.size)}`, 3);
+  try { data = await downloadFile(v, f => { if (S.dlN === n) xShow(title, `${v.name}: ${sizeTxt(f * v.size)} из ${sizeTxt(v.size)}`, Math.round(3 + 92 * f)); }); }
+  catch (e) { if (S.dlN === n) xFail(e.offline ? 'Нет связи с сервером, а на телефоне этого чертежа ещё нет. Откройте его, когда появится интернет.' : 'Чертёж не скачался: ' + e.message); return null; }
+  if (S.dlN !== n) return null;
+  await fcPut(v.id, oid, data);
+  return data;
+}
+async function openCloud(oid, ver) {
+  const o = dwgOf(oid), v = ver || (o && o.ver);
+  if (!v) { toast('Файл этого чертежа ещё не загружен в облако. Откройте его с телефона и загрузите в папку.', 6000); return; }
+  closePanel(); closeMenu();
+  const data = await fetchVer(oid, v, 'Скачиваю чертёж');
+  if (data) openFile(new File([data], v.name), { oid, vid: v.id });
+}
+async function getFile(oid) {
+  const o = dwgOf(oid); if (!o || !o.ver) return;
+  const data = await fetchVer(oid, o.ver, 'Скачиваю чертёж');
+  if (data) offer(o.ver.name, 'application/octet-stream', data, 'Чертёж готов', 'Это файл из облака без отметок');
+}
+// someone uploaded a newer version of the open drawing
+let newerShown = '';
+function checkNewer() {
+  const d = S.doc, o = d && d.cloud && dwgOf(d.cloud.oid);
+  if (!o || !o.ver || o.ver.id === d.cloud.vid || newerShown === o.ver.id) return;
+  newerShown = o.ver.id;
+  toast(`Есть новая версия «${o.name}»${o.ver.by ? ', загрузил ' + o.ver.by : ''}. Откройте её в «Чертежах».`, 7000);
+}
+
+S.dir = LS.get('dwgc.dir', '') || ''; S.ups = [];
+const ICO = {
+  dir: '<svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5h6l2 2h10V19H3z"/></svg>',
+  dwg: '<svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5"/></svg>'
+};
+const nOf = (n, a, b, c) => `${n} ${plural(n, a, b, c)}`;
+function fillFiles() {
+  if (S.panel !== 'files') return;
+  const nav = $('fpath'), ul = $('fl'), ft = $('ff');
+  if (!signedIn()) {
+    nav.innerHTML = '';
+    ul.innerHTML = '<li class="empty">Чертежи можно держать в облаке приложения и раскладывать по папкам. Напарники по папке видят все чертежи в ней и отметки друг друга. Вход по Face ID или отпечатку, без пароля.</li>';
+    ft.innerHTML = `<div class="act"><button class="btn pri" data-act="goacc">Включить облако</button><button class="btn" data-act="open">Файл с телефона</button></div>`;
+    return;
+  }
+  if (S.dir && !dirOf(S.dir)) S.dir = '';
+  LS.set('dwgc.dir', S.dir);
+  const cur = dirOf(S.dir), path = pathOf(S.dir);
+  nav.innerHTML = (cur ? '<button data-dir="">Все папки</button>' : '<b>Все папки</b>') + path.map((d, i) => '<span aria-hidden="true">›</span>' + (i === path.length - 1 ? `<b aria-current="page">${esc(d.name)}</b>` : `<button data-dir="${d.id}">${esc(d.name)}</button>`)).join('')
+    + (cur ? `<p>Видят: ${esc(seesTxt(cur.root))} · <button data-fa="inv" data-id="${cur.root}">Пригласить</button></p>` : '');
+  if (cur) preInvite(cur.root, '');
+  const dirs = C.dirs.filter(d => d.parent === S.dir && (S.dir || d.root === d.id)).sort(byRu);
+  const dwgs = C.objects.filter(o => S.dir ? o.parent === S.dir : !o.parent || !dirOf(o.parent)).sort(byRu);
+  let h = S.ups.filter(j => j.dir === S.dir).map(j => `<li class="upl"><span>${esc(j.name)}<small>загружаю ${Math.round(j.pct * 100)}%</small></span></li>`).join('');
+  h += dirs.map(d => {
+    const nd = C.dirs.filter(x => x.parent === d.id).length, nf = C.objects.filter(x => x.parent === d.id).length;
+    const sub = [nf ? nOf(nf, 'чертёж', 'чертежа', 'чертежей') : '', nd ? nOf(nd, 'папка', 'папки', 'папок') : ''].filter(Boolean).join(', ') || 'пустая';
+    return `<li class="fr${S.more === d.id ? ' on' : ''}"><button data-dir="${d.id}">${ICO.dir}<span>${esc(d.name)}<small>${sub}${d.root === d.id ? ' · ' + esc(seesTxt(d.id)) : ''}</small></span></button><button class="more" data-more="${d.id}" aria-label="Что сделать с папкой «${esc(d.name)}»" aria-expanded="${S.more === d.id}">⋯</button></li>` + (S.more === d.id ? actsRow(d, true) : '');
+  }).join('');
+  if (!S.dir && !dirs.length) h += '<li class="empty">Здесь будут общие папки. Создайте папку, например «Работа», и пригласите в неё напарника: он увидит все чертежи внутри и откроет любой.</li>';
+  if (!S.dir && dwgs.length) h += '<li class="sec">Чертежи не в папке</li>';
+  h += dwgs.map(o => {
+    const open = S.doc && S.doc.cloud && S.doc.cloud.oid === o.id, n = open ? [MK.list.filter(m => m.t).length, MK.list.length] : [o.done, o.total];
+    const bits = [n[1] ? `вынесено ${n[0]} из ${n[1]}` : ''];
+    if (o.ver) bits.push(sizeTxt(o.ver.size), (o.ver.by ? o.ver.by + ', ' : '') + when(new Date(o.ver.at).toISOString()), onPhone.has(o.ver.id) ? 'есть на телефоне' : '');
+    else bits.push('файл не загружен');
+    const tag = open ? (o.ver && o.ver.id !== S.doc.cloud.vid ? 'есть новее' : 'открыт') : '';
+    return `<li class="fr${S.more === o.id ? ' on' : ''}"><button data-dwg="${o.id}">${ICO.dwg}<span>${esc(o.name)}<small>${esc(bits.filter(Boolean).join(' · '))}</small></span>${tag ? `<em${tag === 'открыт' ? '' : ' class="new"'}>${tag}</em>` : ''}</button><button class="more" data-more="${o.id}" aria-label="Что сделать с чертежом «${esc(o.name)}»" aria-expanded="${S.more === o.id}">⋯</button></li>` + (S.more === o.id ? actsRow(o, false) : '');
+  }).join('');
+  if (S.dir && !dirs.length && !dwgs.length && !S.ups.some(j => j.dir === S.dir)) h += '<li class="empty">Папка пустая. Загрузите сюда чертёж или создайте папку внутри.</li>';
+  ul.innerHTML = h;
+  const b = [];
+  if (cur) b.push('<button class="btn pri" data-fa="up">Загрузить чертёж</button>');
+  b.push(`<button class="btn${cur ? '' : ' pri'}" data-fa="mk">${cur ? 'Новая папка' : 'Новая общая папка'}</button>`);
+  if (cur && canUpOpen()) b.push(`<button class="btn" data-fa="upopen">Загрузить открытый «${esc(fileBase())}»</button>`);
+  const keep = $('flink') && S.invFor === (cur && cur.root) ? $('flink').innerHTML : '';
+  ft.innerHTML = `<div id="flink">${keep}</div><div class="act">${b.join('')}</div><p>${!cur && C.space ? `В облаке занято ${sizeTxt(C.space.used)} из ${sizeTxt(C.space.total)}. ` : ''}<button class="lnk" data-act="open">Открыть файл с телефона</button>, не загружая в облако.</p>`;
+}
+// the drawing open now came from the phone and is not in the cloud yet
+const canUpOpen = () => !!(S.doc && !S.doc.sample && S.doc.file && !S.doc.cloud && !(MK.o && MK.o.cloud && dwgOf(MK.oid) && dwgOf(MK.oid).ver));
+function actsRow(it, dir) {
+  if (S.moving === it.id) return movePicker(it, dir);
+  const top = dir && it.root === it.id, b = ['<button class="btn" data-fa="ren" data-id="' + it.id + '">Переименовать</button>'];
+  if (!top) b.push(`<button class="btn" data-fa="mv" data-id="${it.id}">Перенести</button>`);
+  if (!dir && it.ver) b.push(`<button class="btn" data-fa="get" data-id="${it.id}">Скачать файл</button>`);
+  if (!dir && it.ver && it.ver.nv > 1) b.push(`<button class="btn" data-fa="vers" data-id="${it.id}">Версии: ${it.ver.nv}</button>`);
+  if (top && (C.people[it.id] || []).length > 1) b.push(`<button class="btn" data-fa="leave" data-id="${it.id}">Выйти из папки</button>`);
+  b.push(`<button class="btn" data-fa="del" data-id="${it.id}">Удалить</button>`);
+  let more = '';
+  if (S.vers && S.vers.id === it.id) {
+    more = !S.vers.list ? '<p class="mvh">Загружаю список версий…</p>' : `<p class="mvh">Версии файла, сверху последняя</p><ul class="mvl">${S.vers.list.map(v => `<li><button data-ver="${v.id}" data-id="${it.id}">${ICO.dwg}<span>${when(new Date(v.at).toISOString())}${v.by ? ', ' + esc(v.by) : ''}<small>${esc(v.name)}, ${sizeTxt(v.size)}</small></span>${S.doc && S.doc.cloud && S.doc.cloud.vid === v.id ? '<em>открыта</em>' : ''}</button></li>`).join('')}</ul>`;
+  }
+  return `<li class="acts"><div class="act">${b.join('')}</div>${more}</li>`;
+}
+// where it can go: any folder but itself, what is inside it and where it is now
+function movePicker(it, dir) {
+  const bad = new Set(dir ? [it.id] : []);
+  for (let grew = dir; grew;) { grew = false; for (const d of C.dirs) if (!bad.has(d.id) && bad.has(d.parent)) { bad.add(d.id); grew = true; } }
+  const opts = [], walk = (parent, k) => { for (const d of C.dirs.filter(x => x.parent === parent && (parent || x.root === x.id)).sort(byRu)) if (!bad.has(d.id)) { opts.push([d, k]); walk(d.id, k + 1); } };
+  walk('', 0);
+  return `<li class="acts"><p class="mvh">Куда перенести «${esc(it.name)}»</p><ul class="mvl">${opts.map(([d, k]) => `<li><button data-mvto="${d.id}" data-id="${it.id}" style="padding-left:${8 + 18 * k}px"${d.id === it.parent ? ' disabled' : ''}>${ICO.dir}<span>${esc(d.name)}</span>${d.id === it.parent ? '<em>сейчас здесь</em>' : ''}</button></li>`).join('') || '<li class="empty">Сначала создайте папку</li>'}</ul><div class="act"><button class="btn" data-fa="mvx" data-id="${it.id}">Отмена</button></div></li>`;
+}
+async function reload() { try { await refreshMe(); } catch (e) { if (e.status === 401) forget(); } fillFiles(); header(); if (!menu.hidden) renderMenu(); }
+async function uploadOne(file, dir, into) {
+  if (!/\.(dwg|dxf)$/i.test(file.name)) { toast(`«${file.name}» не DWG и не DXF, его не загрузить`, 5000); return null; }
+  // a drawing whose marks are in the cloud but whose file is not: this file becomes its file
+  if (!into) { const lg = C.objects.find(o => !o.ver && o.files.includes(file.name) && (!dirOf(o.parent) || o.parent === dir)); if (lg) into = lg.id; }
+  const job = { name: file.name, dir, pct: 0 }; S.ups.push(job); fillFiles();
+  try {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const r = await uploadFile(dir, file.name, data, { into, onProgress: f => { job.pct = f; fillFiles(); } });
+    await fcPut(r.vid, r.oid, data);
+    toast(r.dup ? `«${file.name}» уже в этой папке, файл тот же` : `«${file.name}» в облаке`);
+    return r;
+  } catch (e) { toast(e.offline ? `Нет связи с сервером, «${file.name}» не загрузился` : `«${file.name}» не загрузился: ${e.message}`, 6000); return null; }
+  finally { S.ups.splice(S.ups.indexOf(job), 1); }
+}
+// the open drawing gets its place in the cloud: its marks go along
+function linkOpen(r) {
+  const d = S.doc; if (!d || d.sample || d.cloud) return;
+  d.cloud = { oid: r.oid, vid: r.vid }; LS.set('dwgc.last', { ...d.cloud, name: d.name });
+  if (MK.oid !== r.oid) switchObject(r.oid, true);
+  header();
+}
+async function uploadMany(files, dir) {
+  for (const f of files) { const r = await uploadOne(f, dir); if (r && S.doc && !S.doc.sample && !S.doc.cloud && S.doc.name === f.name) linkOpen(r); }
+  await reload();
+}
+async function uploadOpen() {
+  const d = S.doc, dir = S.dir; if (!d || !d.file || !dir) return;
+  const r = await uploadOne(d.file, dir, MK.o && MK.o.cloud ? MK.oid : '');
+  if (r && S.doc === d) linkOpen(r);
+  await reload();
+}
+$('upfile').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) uploadMany(fs, S.dir); });
+async function newDir() {
+  const top = !S.dir, name = (prompt(top ? 'Название общей папки, например «Работа»' : 'Название папки', '') || '').trim();
+  if (!name) return;
+  try {
+    const d = await createDir(name, S.dir);
+    C.dirs.push(d); if (top) C.people[d.id] = [{ id: C.me.id, name: C.me.name, color: C.me.color }];
+    S.dir = d.id; S.more = null; fillFiles();
+    if (top) toast('Папка создана. Пригласите в неё напарника: «Пригласить» вверху.', 6000);
+    reload();
+  } catch (e) { toast(pkErr(e), 6000); }
+}
+async function renameItem(id) {
+  const it = itemOf(id); if (!it) return;
+  const name = (prompt('Новое название', it.name) || '').trim();
+  if (!name || name === it.name) return;
+  try {
+    await renameObject(id, name); it.name = name;
+    if (MK.oid === id && MK.o) { MK.o.name = name; saveMarks(true); }
+    S.more = null; fillFiles(); header(); reload();
+  } catch (e) { toast(pkErr(e), 6000); }
+}
+async function delItem(id) {
+  const it = itemOf(id), dir = !!dirOf(id); if (!it) return;
+  if (dir && (C.dirs.some(x => x.parent === id) || C.objects.some(x => x.parent === id))) { toast('В папке что-то есть. Сначала удалите или перенесите это.', 5000); return; }
+  const others = (C.people[it.root] || []).length > 1;
+  if (!confirm(dir ? `Удалить папку «${it.name}»?` : `Удалить чертёж «${it.name}»${others ? ' у всех участников папки' : ''}? Файл и его отметки пропадут из списка.`)) return;
+  try { await deleteItem(id); S.more = null; if (S.dir === id) S.dir = it.parent; await reload(); toast(dir ? 'Папка удалена' : 'Чертёж удалён'); }
+  catch (e) { toast(pkErr(e), 6000); }
+}
+async function leaveDir(id) {
+  const it = dirOf(id); if (!it) return;
+  if (!confirm(`Выйти из папки «${it.name}»? Её чертежи пропадут из вашего списка, пока вас не пригласят снова.`)) return;
+  try { await leaveObject(id); S.more = null; S.dir = ''; await reload(); } catch (e) { toast(pkErr(e), 6000); }
+}
+async function moveTo(id, to) {
+  const it = itemOf(id), t = dirOf(to); if (!it || !t) return;
+  if (t.root !== it.root && !confirm(`Перенести «${it.name}» в «${t.name}»? Его будут видеть участники папки «${(dirOf(t.root) || t).name}»: ${seesTxt(t.root)}.`)) return;
+  try { await moveItem(id, to); S.moving = S.more = null; await reload(); header(); toast(`Перенесено в «${t.name}»`); }
+  catch (e) { toast(pkErr(e), 6000); }
+}
+function fileAct(a, id) {
+  if (a === 'up') $('upfile').click();
+  else if (a === 'mk') newDir();
+  else if (a === 'upopen') uploadOpen();
+  else if (a === 'ren') renameItem(id);
+  else if (a === 'mv') { S.moving = id; S.vers = null; fillFiles(); }
+  else if (a === 'mvx') { S.moving = null; fillFiles(); }
+  else if (a === 'get') getFile(id);
+  else if (a === 'vers') {
+    S.vers = { id, list: null }; fillFiles();
+    listVersions(id).then(l => { if (S.vers && S.vers.id === id) { S.vers.list = l; fillFiles(); } }).catch(e => { S.vers = null; fillFiles(); toast(pkErr(e), 5000); });
+  }
+  else if (a === 'del') delItem(id);
+  else if (a === 'leave') leaveDir(id);
+  else if (a === 'inv') { S.invFor = id; doInvite(id, '', $('flink')); }
+}
+
 // ---------- panels ----------
 function openPanel(kind) {
   if (S.panel === kind) { closePanel(); return; }
@@ -1377,12 +1632,21 @@ function openPanel(kind) {
       <ul class="list" id="mkl"></ul>
       <div class="pf"><p class="sv" id="mksv"></p><div class="act"><button class="btn" data-act="mksave">Сохранить таблицу</button><button class="btn" data-act="imp">Загрузить</button></div><p id="mkmsg">Отметки хранятся на этом устройстве, чертёж не меняется. Отчёт PDF и DXF лежат в меню, в разделе «Разбивка».</p></div>`;
     fillMarks();
+  } else if (kind === 'files') {
+    panel.innerHTML = `<div class="ph"><h2>Чертежи в облаке</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div><nav class="crumbs" id="fpath" aria-label="Папки"></nav><ul class="list" id="fl"></ul><div class="pf" id="ff"></div>`;
+    S.more = S.moving = S.vers = null; S.invFor = '';
+    // the folder of the drawing being worked on
+    const w = S.doc && S.doc.cloud && dwgOf(S.doc.cloud.oid);
+    if (w && dirOf(w.parent)) S.dir = w.parent;
+    fillFiles();
+    if (signedIn()) reload();
+    fcList().then(fillFiles);
   } else if (kind === 'account' || kind === 'team' || kind === 'join') {
     const title = { account: 'Облако', team: 'Объект', join: 'Приглашение' }[kind];
     const foot = {
       account: 'Пароля нет: ключ входа хранится в Связке ключей iCloud или в Google на Android и сам переезжает на новый телефон.',
-      team: 'Напарник откроет ссылку, войдёт по Face ID или отпечатку и откроет этот же чертёж. Отметки каждого видны всем, у каждого свой цвет.',
-      join: 'Чертёж остаётся у каждого свой и на сервер не отправляется, общие только отметки.'
+      team: 'Напарник откроет ссылку и войдёт по Face ID или отпечатку. Отметки каждого видны всем, у каждого свой цвет.',
+      join: 'Пароля нет: ключ входа хранится в Связке ключей iCloud или в Google на Android.'
     }[kind];
     panel.innerHTML = `<div class="ph"><h2>${title}</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div><div></div><div class="pbody" id="cb"></div><div class="pf">${foot}</div>`;
     if (!signedIn() && passkeys()) { prepare('reg'); prepare('login'); }
@@ -1415,7 +1679,7 @@ function takenColors() {
   return t.size >= PAL.length ? new Set() : t;
 }
 const freeColor = (t = takenColors()) => { const i = PAL.findIndex((_, k) => !t.has(k)); return i < 0 ? 0 : i; };
-const swatches = (sel, taken = new Set()) => `<div class="sws" role="radiogroup" aria-label="Цвет ваших отметок">${PAL.map((p, i) => `<button class="swb" role="radio" data-col="${i}" aria-checked="${i === sel}" aria-label="${p[3]}${taken.has(i) ? ', занят' : ''}" style="--c:${p[T.dark ? 1 : 0]}"${taken.has(i) ? ' disabled' : ''}></button>`).join('')}</div>${taken.size ? '<span>Бледные цвета уже заняты другими участниками объекта.</span>' : ''}`;
+const swatches = (sel, taken = new Set()) => `<div class="sws" role="radiogroup" aria-label="Цвет ваших отметок">${PAL.map((p, i) => `<button class="swb" role="radio" data-col="${i}" aria-checked="${i === sel}" aria-label="${p[3]}${taken.has(i) ? ', занят' : ''}" style="--c:${p[T.dark ? 1 : 0]}"${taken.has(i) ? ' disabled' : ''}></button>`).join('')}</div>${taken.size ? '<span>Бледные цвета уже заняты другими участниками.</span>' : ''}`;
 function signUpForm(cta) {
   const taken = takenColors();
   if (pickCol == null || taken.has(pickCol)) pickCol = freeColor(taken);
@@ -1449,31 +1713,44 @@ function fillTeam() {
   if (!S.doc || S.doc.sample) { b.innerHTML = '<p>Откройте свой чертёж: работать вдвоём можно с ним, а не с примером.</p>'; return; }
   const P = people(), me = C.me.id, o = MK.o, cloud = inCloud();
   const ppl = cloud && o.people.length ? o.people.filter(p => p.member) : [{ id: me, name: C.me.name, color: C.me.color }];
-  b.innerHTML = `${cloud ? `<label class="fl">Название объекта<input id="oname" maxlength="80" value="${esc(o.name)}"></label>` : `<div class="fl">Объект<b>${esc(o ? o.name : fileBase())}</b></div>`}
-    <p class="fine">К объекту привязан чертёж «${esc(MK.file)}». Его версии с тем же именем файла подхватятся сами.</p>
+  const inDir = !!dirOf((dwgOf(MK.oid) || {}).parent);
+  b.innerHTML = `${cloud ? `<label class="fl">${inDir ? 'Название чертежа' : 'Название объекта'}<input id="oname" maxlength="80" value="${esc(o.name)}"></label>` : `<div class="fl">Объект<b>${esc(o ? o.name : fileBase())}</b></div>`}
+    <p class="fine">${(() => { const w = dwgOf(MK.oid), pth = w ? pathOf(w.parent).map(x => x.name).join(' › ') : ''; return pth ? `Чертёж лежит в папке «${esc(pth)}», его видят все её участники.` : `К объекту привязан чертёж «${esc(MK.file)}». Его версии с тем же именем файла подхватятся сами.`; })()}</p>
+    ${!teamFile() ? '<p class="fine">Чтобы чертёж открылся у напарника сам, загрузите его в папку в «Чертежах в облаке».</p>' : ''}
     <div class="fl">Участники<ul class="ppl">${ppl.map(p => { const q = P.get(p.id); return `<li><i style="background:${PAL[q ? q.c : p.color | 0][T.dark ? 1 : 0]}"></i>${esc(q ? q.name : p.name)}${p.id === me ? ' (вы)' : ''}</li>`; }).join('')}</ul></div>
-    <div class="act"><button class="btn pri" data-act="oinv">Пригласить напарника</button>${C.objects.some(x => x.id !== MK.oid) || cloud ? '<button class="btn" data-act="opick">Другой объект</button>' : ''}</div>
+    <div class="act"><button class="btn pri" data-act="oinv">Пригласить напарника</button>${!S.doc.cloud && (C.objects.some(x => x.id !== MK.oid) || cloud) ? '<button class="btn" data-act="opick">Другой объект</button>' : ''}</div>
     <div id="olink"></div><div id="opk"></div><p class="err" id="cerr"></p>`;
-  if (cloud) preInvite();
+  if (cloud) preInvite(MK.oid, teamFile());
 }
-// the invite code is fetched ahead, so a tap opens the share sheet at once
+// the invite code is fetched ahead, so a tap opens the share sheet at once; f: the drawing that opens for whoever joins
 let inv = null;
-const inviteUrl = code => location.origin + location.pathname + '#join=' + code;
-function preInvite() { const oid = MK.oid; if (inv && inv.oid === oid) return; const me = inv = { oid, url: '' }; inviteCode(oid).then(c => { me.url = inviteUrl(c); }).catch(() => { if (inv === me) inv = null; }); }
-const inviteText = () => `Присоединяйся к объекту «${MK.o ? MK.o.name : fileBase()}»: там видно, какие точки уже вынесены и кем.`;
-async function doInvite() {
-  let url = inv && inv.oid === MK.oid && inv.url;
-  if (url && matchMedia('(pointer: coarse)').matches && navigator.share) {
-    try { await navigator.share({ title: 'Отметки выноса', text: inviteText(), url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+const inviteUrl = (code, f) => location.origin + location.pathname + '#join=' + code + (f ? '&f=' + f : '');
+function inviteText(r, f) {
+  if (r.kind !== 'dir') return `Присоединяйся к объекту «${r.name}»: там видно, какие точки уже вынесены и кем.`;
+  const o = dwgOf(f);
+  return `Присоединяйся к папке «${r.name}»: там наши чертежи${o ? `, сразу откроется «${o.name}»` : ''}. Видно, какие точки уже вынесены и кем.`;
+}
+function preInvite(target, f) {
+  const key = target + '|' + (f || ''); if (inv && inv.key === key) return;
+  const me = inv = { key, url: '', text: '' };
+  inviteCode(target).then(r => { me.url = inviteUrl(r.code, f); me.text = inviteText(r, f); }).catch(() => { if (inv === me) inv = null; });
+}
+const say = msg => { if ($('cerr')) cerr(msg); else toast(msg, 6000); };
+async function doInvite(target, f, box) {
+  const key = target + '|' + (f || '');
+  if (inv && inv.key === key && inv.url && matchMedia('(pointer: coarse)').matches && navigator.share) {
+    try { await navigator.share({ title: 'Координаты с чертежа', text: inv.text, url: inv.url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
   }
-  if (!url) {
-    try {
-      ensureObj();
-      if (!MK.o.cloud) { await promote(); saveMarks(true); fillTeam(); }
-      url = inviteUrl(await inviteCode(MK.oid)); inv = { oid: MK.oid, url };
-    } catch (e) { cerr(pkErr(e)); return; }
+  if (!(inv && inv.key === key && inv.url)) {
+    try { const r = await inviteCode(target); inv = { key, url: inviteUrl(r.code, f), text: inviteText(r, f) }; } catch (e) { say(pkErr(e)); return; }
   }
-  $('olink').innerHTML = `<p class="linkbox">${esc(url)}</p><div class="act">${navigator.share ? '<button class="btn pri" data-act="oshare">Отправить ссылку</button>' : ''}<button class="btn" data-act="ocopy">Копировать ссылку</button></div>`;
+  if (box) box.innerHTML = `<p class="linkbox">${esc(inv.url)}</p><div class="act">${navigator.share ? '<button class="btn pri" data-act="oshare">Отправить ссылку</button>' : ''}<button class="btn" data-act="ocopy">Копировать ссылку</button></div>`;
+}
+// the drawing open now, if its file is in the cloud: it opens by itself for whoever joins
+const teamFile = () => S.doc && S.doc.cloud ? S.doc.cloud.oid : (dwgOf(MK.oid) && dwgOf(MK.oid).ver ? MK.oid : '');
+async function teamInvite() {
+  try { ensureObj(); if (!MK.o.cloud) { await promote(); saveMarks(true); fillTeam(); } } catch (e) { cerr(pkErr(e)); return; }
+  doInvite(MK.oid, teamFile(), $('olink'));
 }
 function pickObject() {
   const list = C.objects.filter(o => o.id !== MK.oid);
@@ -1488,7 +1765,9 @@ function fillJoin() {
       : `<p>Откройте чертёж этого объекта, тот, что вам прислали. Отметки участников появятся на нём сами.</p><div class="act"><button class="btn pri" data-act="open">Открыть чертёж</button>${S.doc && !S.doc.sample ? `<button class="btn" data-act="ohere">Это открытый «${esc(fileBase())}»</button>` : ''}</div>`);
     return;
   }
-  const intro = `<p>${j.info.owner ? esc(j.info.owner) + ' зовёт вас' : 'Вас зовут'} на объект <b>«${esc(j.info.name)}»</b>. Там видно, какие точки уже вынесены и кем.</p>`;
+  const intro = j.info.kind === 'dir'
+    ? `<p>${j.info.owner ? esc(j.info.owner) + ' зовёт вас' : 'Вас зовут'} в папку <b>«${esc(j.info.name)}»</b>. Там общие чертежи, и видно, какие точки уже вынесены и кем.</p>`
+    : `<p>${j.info.owner ? esc(j.info.owner) + ' зовёт вас' : 'Вас зовут'} на объект <b>«${esc(j.info.name)}»</b>. Там видно, какие точки уже вынесены и кем.</p>`;
   if (!passkeys()) { b.innerHTML = intro + noKeys; return; }
   // already signed in with a colour somebody here has: pick another one before joining
   let pick = '';
@@ -1527,6 +1806,10 @@ async function doJoin() {
   try {
     if (pickCol != null && signedIn() && takenColors().has(C.me.color | 0)) await updateMe({ color: pickCol });
     const obj = await join(j.code);
+    // a folder: the drawing the link was sent with opens at once, or the folder itself to pick one
+    const f = obj.kind === 'dir' ? dwgOf(j.f) : dwgOf(obj.id);
+    if (f && f.ver) { toast(obj.kind === 'dir' ? `Вы в папке «${obj.name}»` : `Вы в объекте «${obj.name}»`); S.join = null; openCloud(f.id); return; }
+    if (obj.kind === 'dir') { S.join = null; S.dir = obj.id; closePanel(); openPanel('files'); toast(`Вы в папке «${obj.name}». Выберите чертёж.`, 5000); return; }
     Object.assign(j, { done: true, oid: obj.id, name: obj.name, here: !!(S.doc && !S.doc.sample && obj.files.includes(MK.file)) });
     if (j.here) switchObject(obj.id); else { S.joinNext = obj.id; LS.set('dwgc.joinNext', obj.id); }
     fillJoin();
@@ -1556,9 +1839,18 @@ function fillSearch() {
   $('res').innerHTML = hits.length ? hits.slice(0, 80).map(([, , i]) => { const t = d.texts[i]; return `<li><button data-t="${i}"><span>${esc(t.s.replace(/\n/g, ' '))}</span><em>${esc(d.layers[t.l].name)}</em></button></li>`; }).join('') + (hits.length > 80 ? `<li class="empty">и ещё ${num(hits.length - 80)}</li>` : '') : '<li class="empty">Ничего не найдено</li>';
 }
 panel.addEventListener('click', e => {
-  const b = e.target.closest('[data-act],[data-t],[data-mk],[data-mkf],[data-col],[data-oid]'); if (!b) return;
+  const b = e.target.closest('[data-act],[data-t],[data-mk],[data-mkf],[data-col],[data-oid],[data-dir],[data-dwg],[data-more],[data-fa],[data-mvto],[data-ver]'); if (!b) return;
   const d = S.doc, a = b.dataset.act;
   if (a === 'close') closePanel();
+  else if (b.dataset.dir != null) { S.dir = b.dataset.dir; S.more = S.moving = S.vers = null; fillFiles(); $('fl').scrollTop = 0; }
+  else if (b.dataset.dwg) openCloud(b.dataset.dwg);
+  else if (b.dataset.more) { S.more = S.more === b.dataset.more ? null : b.dataset.more; S.moving = S.vers = null; fillFiles(); }
+  else if (b.dataset.mvto) moveTo(b.dataset.id, b.dataset.mvto);
+  else if (b.dataset.ver) {
+    const v = S.vers && S.vers.list && S.vers.list.find(x => x.id === b.dataset.ver), o = dwgOf(b.dataset.id);
+    if (v) { if (o && o.ver) newerShown = o.ver.id; openCloud(b.dataset.id, v); }
+  }
+  else if (b.dataset.fa) fileAct(b.dataset.fa, b.dataset.id);
   else if (b.dataset.col != null) {
     const c = +b.dataset.col;
     for (const x of panel.querySelectorAll('.swb')) x.setAttribute('aria-checked', String(x === b));
@@ -1571,13 +1863,13 @@ panel.addEventListener('click', e => {
   else if (a === 'csync') syncNow();
   else if (a === 'cout') { if (confirm('Выйти из облака на этом телефоне? Отметки останутся на телефоне и в облаке.')) signOut().then(() => { syncState = ''; badge(); fillAccount(); showCard(); req(); }); }
   else if (a === 'goacc') openPanel('account');
-  else if (a === 'oinv') doInvite();
-  else if (a === 'oshare') { const url = inv && inv.url; if (url) navigator.share({ title: 'Отметки выноса', text: inviteText(), url }).catch(() => { }); }
+  else if (a === 'oinv') teamInvite();
+  else if (a === 'oshare') { if (inv && inv.url) navigator.share({ title: 'Координаты с чертежа', text: inv.text, url: inv.url }).catch(() => { }); }
   else if (a === 'ocopy') { const url = inv && inv.url; if (url) navigator.clipboard.writeText(url).then(() => toast('Ссылка скопирована'), () => toast('Не удалось скопировать, выделите ссылку вручную')); }
   else if (a === 'opick') pickObject();
   else if (a === 'onew') createObject(fileBase(), MK.file).then(o => { switchObject(o.id); fillTeam(); toast(`Чертёж привязан к новому объекту «${o.name}»`); }).catch(er => cerr(pkErr(er)));
   else if (b.dataset.oid) { const o = C.objects.find(x => x.id === b.dataset.oid); switchObject(b.dataset.oid); fillTeam(); if (o) toast(`Чертёж привязан к объекту «${o.name}»`); }
-  else if (a === 'open') $('file').click();
+  else if (a === 'open') { closePanel(); $('file').click(); }
   else if (a === 'ohere' && S.join && S.join.oid) { switchObject(S.join.oid); S.joinNext = null; LS.del('dwgc.joinNext'); S.join.here = true; fillJoin(); }
   else if (b.dataset.mkf) { MK.f = b.dataset.mkf; fillMarks(); }
   else if (b.dataset.mk != null) { const m = MK.list[+b.dataset.mk]; if (m) goMark(m); }
@@ -1600,13 +1892,14 @@ panel.addEventListener('change', e => {
   if (t.dataset.os) { S.os[t.dataset.os] = t.checked; saveOs(); }
   if (t.id === 'osOn') { S.os.on = t.checked; saveOs(); fillOs(); }
   if (t.id === 'cname') { const v = t.value.trim(); if (signedIn() && S.panel === 'account') { if (v) updateMe({ name: v }).then(meChanged).catch(er => cerr(pkErr(er))); } else LS.set('dwgc.name', v); }
-  if (t.id === 'oname') { const v = t.value.trim(), oid = MK.oid; if (v && inCloud()) renameObject(oid, v).then(() => { const o = C.objects.find(x => x.id === oid); if (o) o.name = v; LS.set('dwgc.objs', C.objects); if (MK.oid === oid) { MK.o.name = v; saveMarks(true); } toast('Объект переименован'); }).catch(er => cerr(pkErr(er))); }
+  if (t.id === 'oname') { const v = t.value.trim(), oid = MK.oid; if (v && inCloud()) renameObject(oid, v).then(() => { const o = C.objects.find(x => x.id === oid); if (o) o.name = v; LS.set('dwgc.objs', C.objects); if (MK.oid === oid) { MK.o.name = v; saveMarks(true); } toast('Название сохранено'); }).catch(er => cerr(pkErr(er))); }
   if (t.id === 'mkShow') { MK.show = t.checked; try { localStorage.setItem('dwgc.mkshow', MK.show ? '1' : '0'); } catch (er) { } req(); }
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && S.panel) closePanel(); });
 
 // ---------- toolbar ----------
-$('open').addEventListener('click', () => $('file').click());
+// with the cloud on, «Открыть» shows the folders first; a file from the phone is one tap further
+$('open').addEventListener('click', () => { if (CLOUD && signedIn()) { closeMenu(); S.panel === 'files' ? closePanel() : openPanel('files'); } else $('file').click(); });
 function toggleAxes() { S.axes = S.axes === 'geo' ? 'cad' : 'geo'; try { localStorage.setItem('dwgc.axes', S.axes); } catch (er) { } showCard(); }
 function toggleMeasure() {
   S.mode = S.mode === 'measure' ? 'id' : 'measure';
@@ -1633,7 +1926,8 @@ const ICON = {
   upload: '<path d="M12 15.5V4M7.5 8.5 12 4l4.5 4.5M4 14.5V20h16v-5.5"/>',
   cloud: '<path d="M7 18.5h10.5a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.6 9.2 4.7 4.7 0 0 0 7 18.5z"/>',
   team: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5"/><circle cx="16.8" cy="9.2" r="2.5"/><path d="M16 14.1c2.5-.2 4.3 1.4 4.7 4.9"/>',
-  flag: '<path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 4 2.5 4H6"/>'
+  flag: '<path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 4 2.5 4H6"/>',
+  dirs: '<path d="M3 6.5h6l2 2h10V19H3z"/><path d="M12 16.5v-5M9.8 13.6l2.2-2.2 2.2 2.2"/>'
 };
 const MENU = [
   ['Измерения', [
@@ -1648,8 +1942,9 @@ const MENU = [
     { id: 'mkload', icon: 'upload', label: 'Загрузить таблицу', hint: () => 'сохранённые отметки или каталог координат', run: () => $('mkfile').click() }
   ]],
   ['Вместе', [
+    { id: 'files', icon: 'dirs', label: 'Чертежи в облаке', hint: () => { if (!signedIn()) return 'общие папки с напарником, вход по Face ID'; const n = C.objects.filter(o => o.ver).length, k = C.dirs.length; return n || k ? [n ? nOf(n, 'чертёж', 'чертежа', 'чертежей') : '', k ? nOf(k, 'папка', 'папки', 'папок') : ''].filter(Boolean).join(', ') : 'папки и чертежи, общие с напарниками'; }, when: () => !!CLOUD, run: () => openPanel('files') },
     { id: 'cloud', icon: 'cloud', label: () => signedIn() ? 'Облако: ' + C.me.name : 'Облако', hint: cloudHint, state: () => signedIn() && (syncState === 'offline' || syncState === 'error') && pending() ? String(pending()) : '', when: () => !!CLOUD, run: () => openPanel('account') },
-    { id: 'team', icon: 'team', label: () => inCloud() ? `Объект «${MK.o.name}»` : 'Работа вдвоём', hint: teamHint, when: () => !!CLOUD, off: () => !S.doc || S.doc.sample, run: () => openPanel('team') }
+    { id: 'team', icon: 'team', label: () => { if (!inCloud()) return 'Работа вдвоём'; const w = dwgOf(MK.oid), r = w && dirOf(w.root); return r ? `Папка «${r.name}»` : `Объект «${MK.o.name}»`; }, hint: teamHint, when: () => !!CLOUD, off: () => !S.doc || S.doc.sample, run: () => openPanel('team') }
   ]],
   ['Чертёж', [
     { id: 'fit', icon: 'fit', label: 'Показать весь чертёж', hint: () => 'вписать чертёж в экран', run: () => { S.hi = null; fit(); } },
@@ -1687,9 +1982,10 @@ addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
 function header() {
   const d = S.doc; if (!d) return;
   $('fname').textContent = d.sample ? d.name : d.name.replace(/\.(dwg|dxf)$/i, ''); $('fname').title = d.name;
-  if (d.sample) { $('fmeta').textContent = 'Пример. Откройте свой DWG или DXF: файл читается здесь и никуда не отправляется'; return; }
+  if (d.sample) { $('fmeta').textContent = signedIn() ? 'Пример. Откройте чертёж из облака или с телефона' : 'Пример. Откройте свой DWG или DXF: файл читается здесь и никуда не отправляется'; return; }
   const np = d.snaps.k.reduce((s, k) => s + (k === KIND.POINT), 0), nl = d.layers.filter(l => l.n > 0).length;
-  $('fmeta').textContent = [VER[d.version] || 'DXF', np ? `${num(np)} ${plural(np, 'точка', 'точки', 'точек')}` : '', `${nl} ${plural(nl, 'слой', 'слоя', 'слоёв')}`, d.stats.truncated ? 'показана часть геометрии' : ''].filter(Boolean).join(' · ');
+  const where = d.cloud ? pathOf((dwgOf(d.cloud.oid) || {}).parent).map(x => x.name).join(' › ') : '';
+  $('fmeta').textContent = [where, VER[d.version] || 'DXF', np ? `${num(np)} ${plural(np, 'точка', 'точки', 'точек')}` : '', `${nl} ${plural(nl, 'слой', 'слоя', 'слоёв')}`, d.stats.truncated ? 'показана часть геометрии' : ''].filter(Boolean).join(' · ');
 }
 
 // ---------- gestures ----------
@@ -1759,7 +2055,12 @@ function onMsg(m) {
     if (m.stage === 'wasm') S.wasm = { got: m.got, total: m.total };
     if (S.busy) loadUi(m);
   } else if (m.t === 'ready') S.wasm = { ready: true };
-  else if (m.t === 'done' && m.id === S.reqId) { $('load').hidden = true; const name = S.busy; S.busy = null; setDoc(m.out, name, false); S.doc.file = S.pending; }
+  else if (m.t === 'done' && m.id === S.reqId) {
+    $('load').hidden = true; const name = S.busy; S.busy = null;
+    setDoc(m.out, name, false, S.pendingCloud); S.doc.file = S.pending;
+    // the next start opens it again if it came from the cloud and is kept on the phone
+    if (S.doc.cloud) { LS.set('dwgc.last', { ...S.doc.cloud, name }); checkNewer(); } else LS.del('dwgc.last');
+  }
   else if (m.t === 'error' && (m.id === S.reqId || m.id == null)) {
     if (!S.busy) return;
     $('load').hidden = true;
@@ -1789,9 +2090,10 @@ function startWorker() {
     send = m => { last = m; w.postMessage(m); };
   } catch (e) { useInline(); }
 }
-async function openFile(file) {
+// cloud: { oid, vid } of a drawing from the cloud
+async function openFile(file, cloud) {
   if (!file) return;
-  closePanel(); xClose(); S.err = null; S.busy = file.name; S.pending = file; S.reqId = (S.reqId || 0) + 1;
+  closePanel(); xClose(); S.err = null; S.busy = file.name; S.pending = file; S.pendingCloud = cloud || null; S.reqId = (S.reqId || 0) + 1;
   showCard(); loadUi({ stage: S.wasm && S.wasm.ready ? 'read' : 'wasm', got: S.wasm?.got || 0, total: S.wasm?.total || 7879352 });
   try {
     const buf = await file.arrayBuffer();
@@ -1803,13 +2105,13 @@ stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.ad
 stage.addEventListener('dragleave', () => stage.classList.remove('drop'));
 stage.addEventListener('drop', e => { e.preventDefault(); stage.classList.remove('drop'); openFile(e.dataTransfer.files[0]); });
 
-function setDoc(out, name, sample) {
+function setDoc(out, name, sample, cloud) {
   for (const g of out.groups) {
     const p = new Path2D(), d = g.d; let pen = false;
     for (let i = 0; i < d.length; i += 2) { const x = d[i], y = d[i + 1]; if (x !== x) { pen = false; continue; } if (pen) p.lineTo(x, y); else { p.moveTo(x, y); pen = true; } }
     g.path = p;
   }
-  S.doc = { ...out, name, sample, patPts: out.groups.reduce((n, g) => n + (g.kind === 3 ? g.d.length / 2 : 0), 0) };
+  S.doc = { ...out, name, sample, cloud: cloud || null, patPts: out.groups.reduce((n, g) => n + (g.kind === 3 ? g.d.length / 2 : 0), 0) };
   S.sel = S.ma = S.mb = S.hi = S.tip = S.cand = S.drag = null; S.err = null; S.act = 1; S.ver++;
   loadMarks();
   header(); showCard(); fit();
@@ -1868,16 +2170,23 @@ if (CLOUD) {
   S.joinNext = LS.get('dwgc.joinNext', null);
   // an invitation in the address: when the app starts with it, and when the link opens in an app already running
   const fromHash = () => {
-    const jm = location.hash.match(/join=([A-Za-z0-9_-]{8,40})/);
+    const jm = location.hash.match(/join=([A-Za-z0-9_-]{8,40})/), fm = location.hash.match(/[&?]f=([A-Za-z0-9_-]{8,40})/);
     if (!jm) return;
-    const j = S.join = { code: jm[1] };
+    const j = S.join = { code: jm[1], f: fm ? fm[1] : '' };
     history.replaceState(null, '', location.pathname + location.search);
     closeMenu(); if (S.panel !== 'join') openPanel('join'); else fillJoin();
     inviteInfo(jm[1]).then(i => { if (S.join === j) { j.info = i; fillJoin(); } }).catch(e => { if (S.join === j) { j.err = e.offline ? 'Нет связи с сервером. Откройте ссылку ещё раз, когда появится интернет.' : e.message; fillJoin(); } });
   };
   fromHash();
   addEventListener('hashchange', fromHash);
-  if (signedIn()) refreshMe().then(() => { if (!menu.hidden) renderMenu(); }).catch(e => { if (e.status === 401) { forget(); badge(); } });
+  if (signedIn()) refreshMe().then(() => { if (!menu.hidden) renderMenu(); if (S.panel === 'files') fillFiles(); checkNewer(); header(); }).catch(e => { if (e.status === 401) { forget(); badge(); } });
+  fcList();
+  // the drawing from the cloud worked on last time opens again from the phone, also without internet
+  const last = LS.get('dwgc.last', null);
+  if (signedIn() && last && last.oid && !S.join) (async () => {
+    const data = await fcGet(last.vid), f = data ? { vid: last.vid, data } : await fcFind(last.oid);
+    if (f && !S.busy && S.doc && S.doc.sample && !S.join) openFile(new File([f.data], last.name || 'Чертёж.dwg'), { oid: last.oid, vid: f.vid });
+  })();
 }
 requestAnimationFrame(() => {
   fit();

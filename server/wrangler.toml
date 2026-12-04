@@ -10,3 +10,8 @@ ORIGINS = "https://skipkaev1999-sketch.github.io,http://localhost:8765"
 binding = "DB"
 database_name = "dwg-coords"
 database_id = "d6b67202-148e-4abe-aafa-d6b43485cf8d"
+
+# the drawings themselves, in parts of 4 MB: KV is in the free plan, 1 GB in all
+[[kv_namespaces]]
+binding = "FILES"
+id = "59afee819e9a4b75816fa8b51ba96dbb"

@@ -1,4 +1,5 @@
-// Cloud for the app: sign-in with a passkey (Face ID, fingerprint), objects shared by a link, marks synced between phones.
+// Cloud for the app: sign-in with a passkey (Face ID, fingerprint), folders shared by a link, drawings kept in them,
+// marks synced between phones.
 // The server is a Cloudflare Worker, its code is in server/. Without it everything still works, marks just stay on the phone.
 
 // person colours: light theme, dark theme, AutoCAD colour index for DXF, name
@@ -19,13 +20,16 @@ export const LS = {
   del(k) { try { localStorage.removeItem(k); } catch (e) { } }
 };
 
-export const C = { base: '', token: '', me: null, objects: [], pre: {} };
+// objects: drawings, dirs: folders, people: { top folder id: its members }, space: the server's room for files
+export const C = { base: '', token: '', me: null, objects: [], dirs: [], people: {}, space: null, pre: {} };
 export const signedIn = () => !!(C.base && C.token && C.me);
 export function initCloud(base) {
   C.base = base;
   C.token = LS.get('dwgc.token', '') || '';
   C.me = C.token ? LS.get('dwgc.me', null) : null;
   C.objects = C.me ? LS.get('dwgc.objs', []) || [] : [];
+  C.dirs = C.me ? LS.get('dwgc.dirs', []) || [] : [];
+  C.people = C.me ? LS.get('dwgc.ppl', {}) || {} : {};
 }
 
 const b64u = buf => { const u = new Uint8Array(buf); let s = ''; for (const c of u) s += String.fromCharCode(c); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -81,19 +85,73 @@ export async function signIn() {
   keep(await call('/api/login/finish', { cid: st.cid, id: a.id, ad: b64u(r.authenticatorData), cdj: b64u(r.clientDataJSON), sig: b64u(r.signature) }));
   await refreshMe().catch(() => { });
 }
-export function forget() { C.token = ''; C.me = null; C.objects = []; LS.del('dwgc.token'); LS.del('dwgc.me'); LS.del('dwgc.objs'); }
+export function forget() { C.token = ''; C.me = null; C.objects = []; C.dirs = []; C.people = {}; for (const k of ['token', 'me', 'objs', 'dirs', 'ppl']) LS.del('dwgc.' + k); }
 export async function signOut() { try { await call('/api/logout', {}); } catch (e) { } forget(); }
-export async function refreshMe() { const r = await call('/api/me'); C.me = r.me; C.objects = r.objects || []; LS.set('dwgc.me', C.me); LS.set('dwgc.objs', C.objects); return r; }
+export async function refreshMe() {
+  const r = await call('/api/me');
+  C.me = r.me; C.objects = r.objects || []; C.dirs = r.dirs || []; C.people = r.people || {}; C.space = r.space || null;
+  LS.set('dwgc.me', C.me); LS.set('dwgc.objs', C.objects); LS.set('dwgc.dirs', C.dirs); LS.set('dwgc.ppl', C.people);
+  return r;
+}
 export async function updateMe(p) { const r = await call('/api/me', p, 'PATCH'); C.me = r.me; LS.set('dwgc.me', C.me); }
 
 // ---- objects ----
 export async function createObject(name, file) { const r = await call('/api/objects', { name, file }); C.objects.unshift(r.object); LS.set('dwgc.objs', C.objects); return r.object; }
 export const inviteInfo = code => call('/api/invite/' + encodeURIComponent(code));
 export async function join(code) { const r = await call('/api/join', { code }); await refreshMe().catch(() => { }); return r.object; }
-export const inviteCode = (oid, renew) => call(`/api/o/${oid}/invite`, { renew: !!renew }).then(r => r.code);
+// the invite always leads to the top folder of what is asked for
+export const inviteCode = (oid, renew) => call(`/api/o/${oid}/invite`, { renew: !!renew });
 export const renameObject = (oid, name) => call(`/api/o/${oid}`, { name }, 'PATCH');
 export const leaveObject = oid => call(`/api/o/${oid}/leave`, {});
 export const addFile = (oid, name) => call(`/api/o/${oid}/files`, { name });
+
+// ---- folders and the drawings in them ----
+export const createDir = (name, parent) => call('/api/dirs', { name, parent: parent || '' }).then(r => r.dir);
+export const moveItem = (id, parent) => call(`/api/o/${id}`, { parent }, 'PATCH');
+export const deleteItem = id => call(`/api/o/${id}/delete`, {});
+export const listVersions = id => call(`/api/o/${id}/versions`).then(r => r.versions);
+
+async function raw(path, method, body) {
+  let r;
+  try { r = await fetch(C.base + path, { method, headers: { authorization: 'Bearer ' + C.token }, body }); }
+  catch (e) { const er = new Error('нет связи с сервером'); er.offline = true; throw er; }
+  if (!r.ok) { let d = null; try { d = await r.json(); } catch (e) { } const er = new Error(d && d.error || 'сервер ответил ' + r.status); er.status = r.status; throw er; }
+  return r;
+}
+// a dropped connection on the way is tried again a couple of times before giving up
+async function retry(f) {
+  for (let k = 0; ; k++) {
+    try { return await f(); }
+    catch (e) { if (!e.offline || k >= 2) throw e; await new Promise(r => setTimeout(r, 1500 * (k + 1))); }
+  }
+}
+const hashOf = async data => [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(b => b.toString(16).padStart(2, '0')).join('');
+// a file goes up in parts of 4 MB; into: the drawing it is a new version of. Gives { oid, vid, dup }
+export async function uploadFile(dir, name, data, { into, onProgress } = {}) {
+  const sha = await hashOf(data);
+  const st = await call(`/api/o/${dir}/upload`, { name, size: data.length, sha, into: into || '' });
+  if (st.dup) return st;
+  for (let i = 0; i < st.parts; i++) {
+    const part = data.subarray(i * st.part, Math.min(data.length, (i + 1) * st.part));
+    await retry(() => raw(`/api/v/${st.vid}/${i}`, 'PUT', part));
+    onProgress && onProgress((i + 1) / st.parts);
+  }
+  await retry(() => call(`/api/v/${st.vid}/done`, {}));
+  return st;
+}
+// v: { id, size, parts } from the list of drawings or of versions
+export async function downloadFile(v, onProgress) {
+  const out = new Uint8Array(v.size);
+  let at = 0;
+  for (let i = 0; i < v.parts; i++) {
+    const b = new Uint8Array(await retry(async () => (await raw(`/api/v/${v.id}/${i}`, 'GET')).arrayBuffer()));
+    if (at + b.length > v.size) throw new Error('файл пришёл не тот, что ожидался');
+    out.set(b, at); at += b.length;
+    onProgress && onProgress(at / v.size);
+  }
+  if (at !== v.size) throw new Error('файл пришёл не целиком');
+  return out;
+}
 
 // ---- sync of one object ----
 // st: { list, dirty: { id: time of the change }, gone: [ids removed here], cursor, people, name }

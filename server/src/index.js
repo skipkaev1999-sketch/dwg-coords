@@ -1,6 +1,6 @@
-// Cloud of «Координаты с чертежа»: sign-in with passkeys, objects shared by an invite link,
+// Cloud of «Координаты с чертежа»: sign-in with passkeys, folders shared by an invite link, drawings kept in them,
 // stakeout marks synced between phones, and a log of every change with the server's own time.
-// Cloudflare Worker + D1. Only the sites listed in ORIGINS may call it.
+// Cloudflare Worker + D1 for everything but the drawings' bytes, which are in KV. Only the sites listed in ORIGINS may call it.
 
 const enc = new TextEncoder();
 const b64u = u8 => { let s = ''; for (const c of u8) s += String.fromCharCode(c); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -19,33 +19,41 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 const str = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
 const num = v => v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v;
 const EPS = 6e-4, COLORS = 8, TTL = 5 * 60e3, MAXCH = 500;
-// the people of an object: members in the order they joined, then those who left but staked marks
-const PEOPLE = `SELECT u.id, u.name, u.color, m.joined FROM users u LEFT JOIN members m ON m.user_id = u.id AND m.object_id = ?1
-  WHERE m.object_id IS NOT NULL OR u.id IN (SELECT staker FROM marks WHERE object_id = ?1 AND staker IS NOT NULL)
+// drawings go up and down in parts of 4 MB, one KV value each; KV holds 1 GB on the free plan, some of it stays spare
+const PART = 4 * 1048576, MAXFILE = 100 * 1048576, SPACE = 950 * 1048576;
+const ID = '[A-Za-z0-9_-]{8,40}';
+// the people of a drawing or folder: members of it and of its top folder in the order they joined, then those who left but staked marks
+const PEOPLE = `SELECT u.id, u.name, u.color, m.joined FROM users u
+  LEFT JOIN (SELECT user_id, min(joined) AS joined FROM members WHERE object_id IN (?1, ?2) GROUP BY user_id) m ON m.user_id = u.id
+  WHERE m.joined IS NOT NULL OR u.id IN (SELECT staker FROM marks WHERE object_id = ?1 AND staker IS NOT NULL)
   ORDER BY m.joined IS NULL, m.joined`;
+// what one person sees: their top folders and everything under them, and drawings shared with them on their own
+const VISIBLE = `SELECT id FROM objects WHERE gone IS NULL AND (id IN (SELECT object_id FROM members WHERE user_id = ?1) OR root IN (SELECT object_id FROM members WHERE user_id = ?1))`;
+const baseName = n => n.replace(/\.(dwg|dxf)$/i, '') || n;
 
 export default {
   async fetch(req, env) {
     const origin = req.headers.get('Origin') || '';
     const ok = (env.ORIGINS || '').split(',').map(s => s.trim()).includes(origin);
-    const cors = ok ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'content-type, authorization', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : { Vary: 'Origin' };
+    const cors = ok ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'content-type, authorization', 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, OPTIONS', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : { Vary: 'Origin' };
     if (req.method === 'OPTIONS') return new Response(null, { status: ok ? 204 : 403, headers: cors });
     let res;
     try {
       const url = new URL(req.url);
       if (url.pathname === '/api/health') res = json({ ok: true });
-      else { if (!ok) fail(403, 'запрос не с сайта приложения'); res = await route(req, env.DB, url, origin); }
+      else { if (!ok) fail(403, 'запрос не с сайта приложения'); res = await route(req, env, url, origin); }
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e && e.stack || e);
       res = json({ error: e instanceof HttpError ? e.message : 'ошибка на сервере' }, e instanceof HttpError ? e.status : 500);
     }
+    res = new Response(res.body, res);
     for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
     return res;
   }
 };
 
-async function route(req, db, url, origin) {
-  const p = url.pathname, m = req.method;
+async function route(req, env, url, origin) {
+  const db = env.DB, p = url.pathname, m = req.method;
   const body = m === 'POST' || m === 'PATCH' ? await req.json().catch(() => fail(400, 'неверный запрос')) || {} : {};
   const rpId = new URL(origin).hostname;
 
@@ -89,22 +97,22 @@ async function route(req, db, url, origin) {
     return json({ token: await newSession(db, u.id), me: u });
   }
   // what an invite link leads to, shown before signing in
-  let mm = p.match(/^\/api\/invite\/([A-Za-z0-9_-]{8,40})$/);
+  let mm = p.match(new RegExp(`^/api/invite/(${ID})$`));
   if (mm && m === 'GET') {
-    const o = await db.prepare('SELECT o.id, o.name, u.name AS owner, (SELECT count(*) FROM members x WHERE x.object_id = o.id) AS n FROM objects o LEFT JOIN users u ON u.id = o.owner WHERE o.invite = ?').bind(mm[1]).first();
+    const o = await db.prepare('SELECT o.id, o.name, o.kind, u.name AS owner, (SELECT count(*) FROM members x WHERE x.object_id = o.id) AS n FROM objects o LEFT JOIN users u ON u.id = o.owner WHERE o.invite = ? AND o.gone IS NULL').bind(mm[1]).first();
     if (!o) fail(404, 'приглашение не найдено, попросите новую ссылку');
     // colours as the phones show them: everyone keeps their own, a clash goes to whoever joined later
     const colors = [];
-    for (const r of (await db.prepare(PEOPLE).bind(o.id).all()).results) {
+    for (const r of (await db.prepare(PEOPLE).bind(o.id, o.id).all()).results) {
       let c = (r.color | 0) % COLORS;
       if (colors.includes(c)) { const f = [...Array(COLORS).keys()].find(i => !colors.includes(i)); if (f !== undefined) c = f; }
       colors.push(c);
     }
-    return json({ name: o.name, owner: o.owner || '', n: o.n, colors });
+    return json({ name: o.name, kind: o.kind, owner: o.owner || '', n: o.n, colors });
   }
 
   const me = await auth(req, db);
-  if (p === '/api/me' && m === 'GET') return json({ me, objects: await objectsOf(db, me.id) });
+  if (p === '/api/me' && m === 'GET') return json({ me, ...await treeOf(db, me.id) });
   if (p === '/api/me' && m === 'PATCH') {
     const name = str(body.name, 40) || me.name, color = body.color == null ? me.color : Math.max(0, Math.min(COLORS - 1, body.color | 0));
     await db.prepare('UPDATE users SET name = ?, color = ? WHERE id = ?').bind(name, color, me.id).run();
@@ -114,40 +122,94 @@ async function route(req, db, url, origin) {
     await db.prepare('DELETE FROM sessions WHERE hash = ?').bind(me.hash).run();
     return json({ ok: true });
   }
+  // a drawing in no folder: made when marks of a drawing opened from the phone first go to the cloud
   if (p === '/api/objects' && m === 'POST') {
     const id = rnd(12), name = str(body.name, 80) || 'Объект', file = str(body.file, 200), now = Date.now();
     const q = [
-      db.prepare('INSERT INTO objects (id, name, owner, created) VALUES (?, ?, ?, ?)').bind(id, name, me.id, now),
+      db.prepare("INSERT INTO objects (id, name, owner, created, kind, root) VALUES (?, ?, ?, ?, 'dwg', ?)").bind(id, name, me.id, now, id),
       db.prepare('INSERT INTO members (object_id, user_id, joined) VALUES (?, ?, ?)').bind(id, me.id, now)
     ];
     if (file) q.push(db.prepare('INSERT OR IGNORE INTO files (object_id, name) VALUES (?, ?)').bind(id, file));
     await db.batch(q);
-    return json({ object: { id, name, owner: me.id, files: file ? [file] : [], n: 1 } });
+    return json({ object: { id, name, owner: me.id, parent: '', root: id, files: file ? [file] : [], n: 1, ver: null, done: 0, total: 0 } });
+  }
+  // a folder: at the top it is shared on its own and gets its people by an invite, inside another it belongs to that one's people
+  if (p === '/api/dirs' && m === 'POST') {
+    const name = str(body.name, 80); if (!name) fail(400, 'нужно название папки');
+    const id = rnd(12), now = Date.now();
+    if (body.parent) {
+      const up = await access(db, str(body.parent, 40), me.id);
+      if (up.kind !== 'dir' || up.gone) fail(400, 'такой папки уже нет');
+      await db.prepare("INSERT INTO objects (id, name, owner, created, kind, parent, root) VALUES (?, ?, ?, ?, 'dir', ?, ?)").bind(id, name, me.id, now, up.id, up.root).run();
+      return json({ dir: { id, name, owner: me.id, parent: up.id, root: up.root } });
+    }
+    await db.batch([
+      db.prepare("INSERT INTO objects (id, name, owner, created, kind, root) VALUES (?, ?, ?, ?, 'dir', ?)").bind(id, name, me.id, now, id),
+      db.prepare('INSERT INTO members (object_id, user_id, joined) VALUES (?, ?, ?)').bind(id, me.id, now)
+    ]);
+    return json({ dir: { id, name, owner: me.id, parent: '', root: id } });
   }
   if (p === '/api/join' && m === 'POST') {
-    const o = await db.prepare('SELECT id FROM objects WHERE invite = ?').bind(str(body.code, 40)).first();
+    const o = await db.prepare('SELECT id, name, kind FROM objects WHERE invite = ? AND gone IS NULL').bind(str(body.code, 40)).first();
     if (!o) fail(404, 'приглашение не найдено, попросите новую ссылку');
     await db.prepare('INSERT OR IGNORE INTO members (object_id, user_id, joined) VALUES (?, ?, ?)').bind(o.id, me.id, Date.now()).run();
-    return json({ object: (await objectsOf(db, me.id)).find(x => x.id === o.id) });
+    const files = o.kind === 'dwg' ? (await db.prepare('SELECT name FROM files WHERE object_id = ?').bind(o.id).all()).results.map(r => r.name) : [];
+    return json({ object: { id: o.id, name: o.name, kind: o.kind, files } });
   }
 
-  // ---- one object: only its members ----
-  mm = p.match(/^\/api\/o\/([A-Za-z0-9_-]{8,40})(?:\/(sync|invite|leave|files|log))?$/);
+  // ---- a drawing's file: parts go up one by one, then the upload is closed; parts come down the same way ----
+  mm = p.match(new RegExp(`^/api/v/(${ID})/(\\d{1,3}|done)$`));
+  if (mm) {
+    const v = await db.prepare('SELECT * FROM versions WHERE id = ?').bind(mm[1]).first();
+    if (mm[2] === 'done' && m === 'POST') {
+      if (!v || v.by !== me.id) fail(404, 'загрузка не найдена, начните заново');
+      if (!v.ready) {
+        if (v.got !== 2 ** v.parts - 1) fail(400, 'дошли не все части файла, загрузите его ещё раз');
+        await db.batch([
+          db.prepare('UPDATE versions SET ready = 1, created = ? WHERE id = ?').bind(Date.now(), v.id),
+          db.prepare('INSERT OR IGNORE INTO files (object_id, name) VALUES (?, ?)').bind(v.object_id, v.name)
+        ]);
+      }
+      return json({ ok: true });
+    }
+    const i = +mm[2];
+    if (m === 'PUT') {
+      if (!v || v.by !== me.id || v.ready) fail(404, 'загрузка не найдена, начните заново');
+      if (i >= v.parts) fail(400, 'лишняя часть файла');
+      const buf = await req.arrayBuffer();
+      if (buf.byteLength !== (i < v.parts - 1 ? PART : v.size - PART * (v.parts - 1))) fail(400, 'часть файла пришла не целиком');
+      await env.FILES.put(`v:${v.id}:${i}`, buf);
+      await db.prepare('UPDATE versions SET got = got | ? WHERE id = ?').bind(2 ** i, v.id).run();
+      return json({ ok: true });
+    }
+    if (m === 'GET') {
+      if (!v || !v.ready) fail(404, 'такой версии чертежа нет');
+      await access(db, v.object_id, me.id);
+      const s = i < v.parts ? await env.FILES.get(`v:${v.id}:${i}`, { type: 'arrayBuffer' }) : null;
+      if (!s) fail(404, 'часть файла не найдена');
+      return new Response(s, { headers: { 'content-type': 'application/octet-stream', 'cache-control': 'private, max-age=31536000, immutable' } });
+    }
+  }
+
+  // ---- one folder or drawing: only those who see it ----
+  mm = p.match(new RegExp(`^/api/o/(${ID})(?:/(sync|invite|leave|files|log|upload|delete|versions))?$`));
   if (mm) {
     const oid = mm[1], sub = mm[2] || '';
-    const mem = await db.prepare('SELECT 1 FROM members WHERE object_id = ? AND user_id = ?').bind(oid, me.id).first();
-    if (!mem) fail(403, 'вы не участник этого объекта');
+    const o = await access(db, oid, me.id);
     if (!sub && m === 'PATCH') {
-      const name = str(body.name, 80); if (!name) fail(400, 'нужно название');
-      await db.prepare('UPDATE objects SET name = ? WHERE id = ?').bind(name, oid).run();
-      return json({ ok: true, name });
+      const name = body.name === undefined ? '' : str(body.name, 80);
+      if (body.name !== undefined && !name) fail(400, 'нужно название');
+      if (body.parent !== undefined) await move(db, o, str(body.parent, 40), me.id);
+      if (name) await db.prepare('UPDATE objects SET name = ? WHERE id = ?').bind(name, oid).run();
+      return json({ ok: true, name: name || o.name });
     }
-    if (sub === 'sync' && m === 'POST') return json(await sync(db, oid, me, body));
+    if (sub === 'sync' && m === 'POST') return json(await sync(db, o, me, body));
+    // the invite is always to the top folder: whoever joins sees all of it
     if (sub === 'invite' && m === 'POST') {
-      let o = await db.prepare('SELECT invite FROM objects WHERE id = ?').bind(oid).first();
-      let code = o && o.invite;
-      if (!code || body.renew) { code = rnd(12); await db.prepare('UPDATE objects SET invite = ? WHERE id = ?').bind(code, oid).run(); }
-      return json({ code });
+      const r = await db.prepare('SELECT id, name, kind, invite FROM objects WHERE id = ?').bind(o.root).first();
+      let code = r.invite;
+      if (!code || body.renew) { code = rnd(12); await db.prepare('UPDATE objects SET invite = ? WHERE id = ?').bind(code, r.id).run(); }
+      return json({ code, root: r.id, name: r.name, kind: r.kind });
     }
     if (sub === 'leave' && m === 'POST') {
       await db.prepare('DELETE FROM members WHERE object_id = ? AND user_id = ?').bind(oid, me.id).run();
@@ -163,29 +225,138 @@ async function route(req, db, url, origin) {
       const rows = (await db.prepare('SELECT l.seq, l.mark_id, l.act, l.t, l.srv, l.n, l.note, u.name AS who FROM log l LEFT JOIN users u ON u.id = l.user_id WHERE l.object_id = ? AND (? = \'\' OR l.mark_id = ?) ORDER BY l.seq DESC LIMIT 500').bind(oid, mark, mark).all()).results;
       return json({ log: rows });
     }
+    if (sub === 'versions' && m === 'GET') {
+      const rows = (await db.prepare('SELECT v.id, v.name, v.size, v.parts, v.created AS at, u.name AS who FROM versions v LEFT JOIN users u ON u.id = v.by WHERE v.object_id = ? AND v.ready = 1 ORDER BY v.created DESC').bind(oid).all()).results;
+      return json({ versions: rows.map(r => ({ id: r.id, name: r.name, size: r.size, parts: r.parts, at: r.at, by: r.who || '' })) });
+    }
+    if (sub === 'upload' && m === 'POST') return json(await upload(env, o, me, body));
+    if (sub === 'delete' && m === 'POST') {
+      const now = Date.now();
+      if (o.kind === 'dir') {
+        const ch = await db.prepare('SELECT count(*) AS n FROM objects WHERE parent = ? AND gone IS NULL').bind(oid).first();
+        if (ch.n) fail(409, 'в папке что-то есть: сначала удалите или перенесите это');
+        await db.prepare('UPDATE objects SET gone = ? WHERE id = ?').bind(now, oid).run();
+      } else {
+        // the marks stay in the database with their log, the file goes
+        const vs = (await db.prepare('SELECT id, parts FROM versions WHERE object_id = ?').bind(oid).all()).results;
+        await db.batch([
+          db.prepare('UPDATE objects SET gone = ? WHERE id = ?').bind(now, oid),
+          db.prepare('DELETE FROM versions WHERE object_id = ?').bind(oid)
+        ]);
+        await dropParts(env, vs);
+      }
+      return json({ ok: true });
+    }
   }
   fail(404, 'нет такого адреса');
 }
 
-async function objectsOf(db, uid) {
-  const rows = (await db.prepare(`SELECT o.id, o.name, o.owner, m.joined,
-      (SELECT group_concat(f.name, char(10)) FROM files f WHERE f.object_id = o.id) AS files,
-      (SELECT count(*) FROM members x WHERE x.object_id = o.id) AS n
-    FROM members m JOIN objects o ON o.id = m.object_id WHERE m.user_id = ? ORDER BY m.joined DESC`).bind(uid).all()).results;
-  return rows.map(o => ({ id: o.id, name: o.name, owner: o.owner, files: o.files ? o.files.split('\n') : [], n: o.n }));
+// may this person open it: a member of it or of its top folder; a removed one stays reachable, so marks made meanwhile are not lost
+async function access(db, oid, uid) {
+  const o = await db.prepare(`SELECT o.*, EXISTS (SELECT 1 FROM members m WHERE m.user_id = ?1 AND m.object_id IN (o.id, coalesce(o.root, o.id))) AS ok
+    FROM objects o WHERE o.id = ?2`).bind(uid, oid).first();
+  if (!o || !o.ok) fail(403, 'вы не участник этой папки');
+  o.root ||= o.id; o.parent ||= '';
+  return o;
+}
+
+// into another folder; a top folder stays at the top, a folder never goes inside itself
+async function move(db, o, to, uid) {
+  const t = await access(db, to, uid);
+  if (t.kind !== 'dir' || t.gone) fail(400, 'перенести можно только в папку');
+  if (o.kind === 'dir' && o.root === o.id) fail(400, 'общую папку нельзя вложить в другую');
+  if (t.id === o.parent) return;
+  if (o.kind === 'dir') {
+    const loop = await db.prepare(`WITH RECURSIVE up(id, parent) AS (SELECT id, parent FROM objects WHERE id = ?1
+      UNION ALL SELECT x.id, x.parent FROM objects x JOIN up ON x.id = up.parent) SELECT 1 AS y FROM up WHERE id = ?2`).bind(t.id, o.id).first();
+    if (loop) fail(400, 'папку нельзя перенести внутрь неё самой');
+  }
+  // the whole branch now belongs to the people of the new top folder
+  await db.batch([
+    db.prepare('UPDATE objects SET parent = ? WHERE id = ?').bind(t.id, o.id),
+    db.prepare(`WITH RECURSIVE sub(id) AS (SELECT ?1 UNION ALL SELECT x.id FROM objects x JOIN sub ON x.parent = sub.id)
+      UPDATE objects SET root = ?2 WHERE id IN (SELECT id FROM sub)`).bind(o.id, t.root)
+  ]);
+}
+
+// a file into a folder: a new version of the drawing named, or of the one with this file name in the folder, or a new drawing
+async function upload(env, dir, me, body) {
+  const db = env.DB;
+  if (dir.kind !== 'dir' || dir.gone) fail(400, 'загрузить можно только в папку');
+  const name = str(body.name, 200), size = Math.floor(+body.size || 0), hash = str(body.sha, 64);
+  if (!/\.(dwg|dxf)$/i.test(name)) fail(400, 'загрузить можно только DWG или DXF');
+  if (!(size > 0)) fail(400, 'файл пустой');
+  if (size > MAXFILE) fail(413, 'файл больше 100 МБ');
+  let d = null;
+  if (body.into) { d = await access(db, str(body.into, 40), me.id); if (d.kind !== 'dwg') fail(400, 'это не чертёж'); }
+  else d = await db.prepare(`SELECT o.* FROM objects o JOIN files f ON f.object_id = o.id
+    WHERE o.parent = ? AND o.kind = 'dwg' AND o.gone IS NULL AND f.name = ? ORDER BY o.created LIMIT 1`).bind(dir.id, name).first();
+  const now = Date.now(), q = [];
+  let oid = d && d.id;
+  if (d && (d.parent || '') !== dir.id) {
+    // a drawing from elsewhere comes into this folder with its marks
+    q.push(db.prepare('UPDATE objects SET parent = ?, root = ?, gone = NULL WHERE id = ?').bind(dir.id, dir.root, d.id));
+  }
+  if (d && hash) {
+    const last = await db.prepare('SELECT id, sha FROM versions WHERE object_id = ? AND ready = 1 ORDER BY created DESC LIMIT 1').bind(d.id).first();
+    if (last && last.sha === hash) { if (q.length) await db.batch(q); return { oid, vid: last.id, dup: true }; }
+  }
+  // uploads left unfinished for a day are cleared away
+  const stale = (await db.prepare('SELECT id, parts FROM versions WHERE ready = 0 AND created < ?').bind(now - 864e5).all()).results;
+  if (stale.length) { await db.prepare('DELETE FROM versions WHERE ready = 0 AND created < ?').bind(now - 864e5).run(); await dropParts(env, stale); }
+  const used = await db.prepare('SELECT coalesce(sum(size), 0) AS s FROM versions').first();
+  if (used.s + size > SPACE) fail(507, 'в облаке кончилось место: удалите ненужные чертежи');
+  if (!d) {
+    oid = rnd(12);
+    q.push(db.prepare("INSERT INTO objects (id, name, owner, created, kind, parent, root) VALUES (?, ?, ?, ?, 'dwg', ?, ?)").bind(oid, baseName(name).slice(0, 80), me.id, now, dir.id, dir.root));
+  }
+  const vid = rnd(12), parts = Math.ceil(size / PART);
+  q.push(db.prepare('INSERT INTO versions (id, object_id, name, size, sha, parts, by, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(vid, oid, name, size, hash || null, parts, me.id, now));
+  await db.batch(q);
+  return { oid, vid, parts, part: PART };
+}
+async function dropParts(env, vs) {
+  for (const v of vs) for (let i = 0; i < v.parts; i++) await env.FILES.delete(`v:${v.id}:${i}`).catch(() => { });
+}
+
+// everything one person sees, in one go: folders, drawings with their latest file and counts of marks, people of the top folders
+async function treeOf(db, uid) {
+  const [objs, files, vers, marks, ppl, used] = (await db.batch([
+    db.prepare(`SELECT id, kind, name, parent, root, owner, created FROM objects WHERE id IN (${VISIBLE}) ORDER BY created DESC`).bind(uid),
+    db.prepare(`SELECT object_id, name FROM files WHERE object_id IN (${VISIBLE})`).bind(uid),
+    db.prepare(`SELECT v.id, v.object_id, v.name, v.size, v.parts, v.created, u.name AS who, (SELECT count(*) FROM versions w WHERE w.object_id = v.object_id AND w.ready = 1) AS nv
+      FROM versions v LEFT JOIN users u ON u.id = v.by WHERE v.ready = 1 AND v.object_id IN (${VISIBLE})
+      AND v.created = (SELECT max(created) FROM versions w WHERE w.object_id = v.object_id AND w.ready = 1)`).bind(uid),
+    db.prepare(`SELECT object_id, sum(st = 'done') AS d, sum(st != 'del') AS n FROM marks WHERE object_id IN (${VISIBLE}) GROUP BY object_id`).bind(uid),
+    db.prepare(`SELECT m.object_id, u.id, u.name, u.color FROM members m JOIN users u ON u.id = m.user_id WHERE m.object_id IN (${VISIBLE}) ORDER BY m.joined`).bind(uid),
+    db.prepare('SELECT coalesce(sum(size), 0) AS s FROM versions')
+  ])).map(r => r.results);
+  const P = {}, F = {}, V = {}, M = {};
+  for (const r of ppl) (P[r.object_id] ||= []).push({ id: r.id, name: r.name, color: r.color });
+  for (const r of files) (F[r.object_id] ||= []).push(r.name);
+  for (const r of vers) V[r.object_id] = { id: r.id, name: r.name, size: r.size, parts: r.parts, at: r.created, by: r.who || '', nv: r.nv };
+  for (const r of marks) M[r.object_id] = [r.d, r.n];
+  const objects = [], dirs = [], people = {};
+  for (const o of objs) {
+    const root = o.root || o.id, n = new Set([...(P[o.id] || []), ...(P[root] || [])].map(x => x.id)).size;
+    const it = { id: o.id, name: o.name, owner: o.owner, parent: o.parent || '', root, n, at: o.created };
+    if (root === o.id) people[o.id] = P[o.id] || [];
+    if (o.kind === 'dir') dirs.push(it);
+    else objects.push({ ...it, files: F[o.id] || [], ver: V[o.id] || null, done: M[o.id] ? M[o.id][0] : 0, total: M[o.id] ? M[o.id][1] : 0 });
+  }
+  return { objects, dirs, people, space: { used: used[0].s, total: SPACE } };
 }
 
 // ---- sync: the phone sends what changed on it and gets everything changed since its cursor ----
-async function sync(db, oid, me, body) {
-  const alias = {}, changes = Array.isArray(body.changes) ? body.changes.slice(0, MAXCH) : [];
+async function sync(db, o, me, body) {
+  const oid = o.id, alias = {}, changes = Array.isArray(body.changes) ? body.changes.slice(0, MAXCH) : [];
   for (const c of changes) if (c && typeof c === 'object') await apply(db, oid, me, c, alias);
   const since = Math.max(0, Math.floor(+body.since || 0));
   const rows = (await db.prepare(`SELECT * FROM marks WHERE object_id = ? AND seq > ? ${since ? '' : "AND st != 'del'"} ORDER BY seq LIMIT 5000`).bind(oid, since).all()).results;
   const top = await db.prepare('SELECT max(seq) AS s FROM marks WHERE object_id = ?').bind(oid).first();
   const more = rows.length === 5000;
-  const people = (await db.prepare(PEOPLE).bind(oid).all()).results.map(r => ({ id: r.id, name: r.name, color: r.color, member: r.joined != null }));
-  const o = await db.prepare('SELECT name FROM objects WHERE id = ?').bind(oid).first();
-  return { alias, marks: rows.map(out), cursor: more ? rows[rows.length - 1].seq : Math.max(since, top && top.s || 0), more, people, name: o && o.name };
+  const people = (await db.prepare(PEOPLE).bind(oid, o.root).all()).results.map(r => ({ id: r.id, name: r.name, color: r.color, member: r.joined != null }));
+  return { alias, marks: rows.map(out), cursor: more ? rows[rows.length - 1].seq : Math.max(since, top && top.s || 0), more, people, name: o.name };
 }
 const out = r => ({ id: r.id, x: r.x, y: r.y, z: r.z, k: r.k, ln: r.ln || '', n: r.n || '', note: r.note || '', st: r.st, t: r.t || '', ts: r.ts || 0, t0: r.t0 || '', by: r.staker || '', pb: r.planner || '', srv: r.srv, seq: r.seq });
 
