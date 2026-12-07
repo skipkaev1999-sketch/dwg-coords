@@ -69,6 +69,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #stage{position:relative;overflow:hidden;background:var(--paper)}
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 #stage.drop::after{content:"Отпустите файл";position:absolute;inset:12px;border:2px dashed var(--acc);border-radius:16px;display:grid;place-items:center;font-size:22px;font-weight:600;color:var(--acc-ink);background:color-mix(in srgb,var(--paper) 80%,transparent)}
+#card .drmin{margin-left:auto;padding:4px 10px;font-size:13px}
 #card{position:absolute;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));width:min(460px,calc(100% - 24px));background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:12px 16px 14px;box-shadow:0 6px 18px #0000001a}
 .ch{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .ch b{font-size:17px;font-weight:600}
@@ -1947,7 +1948,7 @@ const DR_TOOLS = [
 // colours by AutoCAD index: 7 is white or black as the page
 const DR_COLORS = [[1, '#ff0000', 'Красный'], [2, '#ffff00', 'Жёлтый'], [3, '#00ff00', 'Зелёный'], [4, '#00ffff', 'Голубой'], [5, '#0000ff', 'Синий'], [6, '#ff00ff', 'Пурпурный'], [7, '', 'Белый/чёрный']];
 const PD_MODES = [0, 1, 2, 3, 4, 32, 33, 34, 35, 36, 64, 65, 66, 67, 68, 96, 97, 98, 99, 100];
-const DR = { key: '', tool: 'pline', pts: [], list: [], saved: '[]', hist: [], color: 1, pd: null, savedPd: 'null', ask: false, hit: -1, pu: 'rel' };
+const DR = { key: '', tool: 'pline', pts: [], list: [], saved: '[]', hist: [], color: 1, pd: null, savedPd: 'null', ask: false, hit: -1, pu: 'rel', min: false };
 const drKey = () => 'dwgc.dr:' + (S.doc.sample ? '*sample' : S.doc.name);
 const drDirty = () => JSON.stringify(DR.list) !== DR.saved || JSON.stringify(DR.pd) !== DR.savedPd;
 const drCol = ci => { const c = DR_COLORS.find(x => x[0] === ci); return c && c[1] ? c[1] : T.ink; };
@@ -2122,7 +2123,10 @@ function drCard() {
   const act = DR.tool === 'erase' ? `<button class="btn pri" data-act="drpt"${DR.hit < 0 ? ' disabled' : ''}>Стереть</button>` : `<button class="btn pri" data-act="drpt">Указать точку</button>`;
   const pl = DR.tool === 'pline' || DR.tool === 'line' ? `<button class="btn" data-act="drend"${P.length < (DR.tool === 'line' ? 1 : 2) ? ' disabled' : ''}>Готово</button>${DR.tool === 'pline' ? `<button class="btn" data-act="drclose"${P.length < 3 ? ' disabled' : ''}>Замкнуть</button>` : ''}` : '';
   const dirty = drDirty();
-  return `<div class="ch"><b>Рисование</b><span class="lay">${DR.list.length ? DR.list.length + ' ' + plural(DR.list.length, 'объект', 'объекта', 'объектов') : 'пока пусто'}${dirty ? ' · не сохранено' : ''}</span></div>${tools}${cols}${extra}
+  const tg = `<button class="btn drmin" data-act="drmin">${DR.min ? 'Инструменты ▴' : 'Свернуть ▾'}</button>`;
+  if (DR.min) return `<div class="ch"><b>${T0[1]}</b><span class="lay">${step}${dirty ? ' · не сохранено' : ''}</span>${tg}</div>${info}
+    <div class="act">${act}${pl}<button class="btn" data-act="drundo"${!P.length && !DR.hist.length ? ' disabled' : ''}>Отменить шаг</button></div>`;
+  return `<div class="ch"><b>Рисование</b>${tg}<span class="lay">${DR.list.length ? DR.list.length + ' ' + plural(DR.list.length, 'объект', 'объекта', 'объектов') : 'пока пусто'}${dirty ? ' · не сохранено' : ''}</span></div>${tools}${cols}${extra}
     <p class="hint">${step}. Коснитесь чертежа, уточните кружком и нажмите «${DR.tool === 'erase' ? 'Стереть' : 'Указать точку'}».</p>${info}
     <div class="act">${act}${pl}<button class="btn" data-act="drundo"${!P.length && !DR.hist.length ? ' disabled' : ''}>Отменить шаг</button></div>
     <div class="act"><button class="btn" data-act="drsave"${dirty ? '' : ' disabled'}>Сохранить</button><button class="btn" data-act="drdrop"${dirty ? '' : ' disabled'}>Отменить изменения</button><button class="btn" data-act="drdxf"${DR.list.length ? '' : ' disabled'}>DXF</button><button class="btn" data-act="drexit">Выйти</button></div>`;
@@ -2133,6 +2137,7 @@ function drAct(a, b) {
   else if (a === 'drpd') { drPush(); DR.pd = { mode: +b.dataset.v, size: (S.doc.pd || {}).size || 0 }; applyPd(); }
   else if (a === 'drpsize') { const v = parseFloat(String($('drPs').value).replace(',', '.')); if (!(v > 0)) { toast('Размер больше нуля'); return; } drPush(); DR.pd = { mode: (S.doc.pd || {}).mode | 0, size: DR.pu === 'abs' ? v : -v }; applyPd(); }
   else if (a === 'drpu') DR.pu = b.dataset.v;
+  else if (a === 'drmin') DR.min = !DR.min;
   else if (a === 'drpt') { drPoint(); return; }
   else if (a === 'drend') drFinish(false);
   else if (a === 'drclose') drFinish(true);
