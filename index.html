@@ -45,6 +45,15 @@ button{cursor:pointer}
 .mi:disabled:hover{background:transparent}
 .chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px 0 10px;border:0;border-radius:20px;background:var(--acc);color:#16191c;font-weight:600;flex:none}
 .chip[hidden]{display:none}
+.chip b{color:#b3261e;font-size:20px;line-height:1}.chip b[hidden]{display:none}
+.drt,.drc,.drp{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
+.drt button{flex:none;min-height:40px;padding:0 12px;border:1px solid var(--rule);border-radius:10px;background:var(--soft);font-weight:500;white-space:nowrap}
+.drt button[aria-pressed=true],.drp button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#16191c;font-weight:600}
+.drc button{flex:none;width:32px;height:32px;border-radius:50%;border:2px solid var(--rule)}
+.drc button[aria-pressed=true]{outline:3px solid var(--acc);outline-offset:2px}
+.drp button{flex:none;width:40px;height:40px;border:1px solid var(--rule);border-radius:8px;background:var(--soft);padding:6px}
+.drp svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
+.drs{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0}.drs input{width:80px;min-height:40px;font-size:16px;padding:0 8px;border:1px solid var(--rule);border-radius:8px;background:var(--card);color:var(--ink)}.drs .seg{margin-left:0}
 .chip i{font-style:normal;font-size:20px;line-height:1}
 #menu{position:absolute;top:8px;right:max(12px,env(safe-area-inset-right));width:min(360px,calc(100% - 24px));max-height:calc(100% - 16px);overflow:auto;background:var(--card);border:1px solid var(--rule);border-radius:14px;box-shadow:0 10px 28px #00000040;z-index:5;padding:4px 0 8px}
 #menu[hidden]{display:none}
@@ -193,6 +202,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     <button class="open" id="open" aria-label="Открыть DWG или DXF"><svg class="i" viewBox="0 0 24 24"><path d="M3 6.5h6l2 2h10V19H3z"/></svg><span>Открыть</span></button>
     <div class="doc"><b id="fname">Пример чертежа</b><small id="fmeta">Откройте свой DWG или DXF: файл читается здесь и никуда не отправляется</small></div>
     <button class="chip" id="rulerChip" hidden aria-label="Выйти из линейки"><svg class="i" viewBox="0 0 24 24"><path d="M3 16.5 16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></svg><span>Линейка</span><i aria-hidden="true">×</i></button>
+    <button class="chip" id="drawChip" hidden aria-label="Выйти из рисования"><svg class="i" viewBox="0 0 24 24"><path d="M4 20l4-1L19.5 7.5a2.1 2.1 0 0 0-3-3L5 16z"/></svg><span>Рисование</span><b hidden>•</b><i aria-hidden="true">×</i></button>
     <button class="menub" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Меню</span><b class="mdot" id="mdot" hidden></b></button>
   </header>
   <main id="stage">
@@ -326,12 +336,7 @@ function drawScene(c, w, h, r, s, tx, ty, lite) {
     const cc = col(sn.c[i]);
     if (!styled) { if (cc !== last) { c.fillStyle = cc; last = cc; } c.fillRect(X - ps / 2, Y - ps / 2, ps, ps); continue; }
     let pth = paths.get(cc); if (!pth) { pth = new Path2D(); paths.set(cc, pth); }
-    if (pb === 2) { pth.moveTo(X - hh, Y); pth.lineTo(X + hh, Y); pth.moveTo(X, Y - hh); pth.lineTo(X, Y + hh); }
-    else if (pb === 3) { const q = hh * 0.7071; pth.moveTo(X - q, Y - q); pth.lineTo(X + q, Y + q); pth.moveTo(X - q, Y + q); pth.lineTo(X + q, Y - q); }
-    else if (pb === 4) { pth.moveTo(X, Y); pth.lineTo(X, Y - hh); }
-    else pth.rect(X - 0.75, Y - 0.75, 1.5, 1.5);
-    if (pm & 32) { pth.moveTo(X + hh, Y); pth.arc(X, Y, hh, 0, Math.PI * 2); }
-    if (pm & 64) pth.rect(X - hh, Y - hh, hh * 2, hh * 2);
+    pdPath(pth, X, Y, pm, hh);
   }
   c.lineWidth = 1;
   for (const [cc, pth] of paths) { c.strokeStyle = cc; c.stroke(pth); }
@@ -356,6 +361,16 @@ function drawScene(c, w, h, r, s, tx, ty, lite) {
     }
   }
   c.setTransform(r, 0, 0, r, 0, 0);
+}
+// a point in a PDMODE style: 0 dot, 1 nothing, 2 cross, 3 x, 4 tick; +32 circle, +64 square
+function pdPath(pth, X, Y, pm, hh) {
+  const pb = pm & 31;
+  if (pb === 2) { pth.moveTo(X - hh, Y); pth.lineTo(X + hh, Y); pth.moveTo(X, Y - hh); pth.lineTo(X, Y + hh); }
+  else if (pb === 3) { const q = hh * 0.7071; pth.moveTo(X - q, Y - q); pth.lineTo(X + q, Y + q); pth.moveTo(X - q, Y + q); pth.lineTo(X + q, Y - q); }
+  else if (pb === 4) { pth.moveTo(X, Y); pth.lineTo(X, Y - hh); }
+  else if (pb === 0) pth.rect(X - 0.75, Y - 0.75, 1.5, 1.5);
+  if (pm & 32) { pth.moveTo(X + hh, Y); pth.arc(X, Y, hh, 0, Math.PI * 2); }
+  if (pm & 64) pth.rect(X - hh, Y - hh, hh * 2, hh * 2);
 }
 function render() {
   rq = 0;
@@ -390,6 +405,7 @@ function pill(s, x, y) {
 }
 function overlay() {
   let k = 1;
+  drawShapes(ctx, S.s, S.tx, S.ty, W, H, true);
   drawMarks(ctx, S.s, S.tx, S.ty, W, H);
   if (S.hi) { const [X, Y] = scr(S.hi); ctx.lineWidth = 2; ctx.strokeStyle = T.acc; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(X, Y, 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
   if (S.mode === 'measure') {
@@ -423,7 +439,7 @@ function reticle() {
   const hp = handlePos(); if (!hp) return 1;
   const [hx, hy, X, Y] = hp;
   let k = 1;
-  const p = S.drag ? S.cand : (S.mode === 'id' ? S.sel : null);
+  const p = S.drag ? S.cand : (S.mode !== 'measure' ? S.sel : null);
   if (p && p.k) {
     const [sx, sy] = scr(p);
     let gs = 7;
@@ -460,6 +476,7 @@ function drawLoupe() {
   loupe.style.transform = `translate(${cx - LZ / 2 - 3}px,${cy - LZ / 2 - 3}px)`;
   const s2 = S.s * MAG, tx2 = LZ / 2 - (S.tip.x - d.origin[0]) * s2, ty2 = LZ / 2 + (S.tip.y - d.origin[1]) * s2, m = LZ / 2, c = lctx;
   drawScene(c, LZ, LZ, dpr, s2, tx2, ty2, false);
+  drawShapes(c, s2, tx2, ty2, LZ, LZ, false);
   drawMarks(c, s2, tx2, ty2, LZ, LZ);
   const p = S.drag ? S.cand : S.last, hit = p && p.k;
   if (hit) glyph(c, (p.x - d.origin[0]) * s2 + tx2, -(p.y - d.origin[1]) * s2 + ty2, p.k, 10);
@@ -616,6 +633,7 @@ function pick(x, y, R = 26) {
       for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) for (const pt of crossings(G, ids[p], ids[q], nS)) take(pt[0], pt[1], pt[2], KIND.INT, pt[3]);
     }
   }
+  if (os.on) drawSnaps(take, wx, wy, wr, os);
   // stakeout marks catch the aim too, so a marked spot is found again even with that snap mode off; a real snap at the same place wins the tie
   if (MK.show) for (const m of MK.list) {
     if (Math.abs(m.x - wx) > wr || Math.abs(m.y - wy) > wr) continue;
@@ -710,7 +728,8 @@ function showCard() {
         ${Number.isFinite(m.dz) ? `<div><i>ΔH</i><em>${f3(m.dz)}</em></div><div><i>Уклон</i><em>${m.slope.toFixed(1)}‰</em></div><div><i>Наклонное</i><em>${f3(m.slant)}</em></div>` : ''}
       </div><div class="act"><button class="btn" data-act="copy">Копировать</button><button class="btn" data-act="clear">Сбросить</button></div>`;
     }
-  } else if (S.sel) {
+  } else if (S.mode === 'draw') { DR.hit = DR.tool === 'erase' ? drHit() : -1; h = drCard(); }
+  else if (S.sel) {
     const p = S.sel;
     let extra = '';
     if (p.k === KIND.INSERT && p.r >= 0) {
@@ -743,6 +762,7 @@ async function copy(btn) {
 card.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act;
+  if (a.startsWith('dr')) { drAct(a, b); return; }
   if (a === 'copy') copy(b);
   else if (a === 'clear') { S.ma = S.mb = null; S.act = 1; showCard(); req(); }
   else if (a === 'slot1' || a === 'slot2') { S.act = a === 'slot1' ? 1 : 2; const p = S.act === 1 ? S.ma : S.mb; if (p) S.tip = { x: p.x, y: p.y }; showCard(); req(); }
@@ -1134,14 +1154,14 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !$('load').hidden &
 let xn = 0;
 async function drawingDxf() {
   const d = S.doc;
-  if (!d.file || !MK.list.length) return;
+  if (!d.file || !(MK.list.length || DR.list.length)) return;
   xShow('Готовлю чертёж с отметками', 'Перевожу чертёж в DXF. Большой файл займёт до минуты', 15);
   let buf;
   try { buf = await d.file.arrayBuffer(); } catch (e) { xFail('Файл чертежа больше не читается с устройства. Откройте его заново и повторите.'); return; }
   const h = labelH();
   const Lr = markLayers(), marks = exportOrder().map(m => ({ x: m.x, y: m.y, z: Number.isFinite(m.z) ? m.z : 0, L: Lr.of.get(m), t1: m.n || '', t2: m.t ? stakedText(m, Lr.by) : '' }));
   S.xId = 'x' + (++xn);
-  send({ t: 'mkdxf', id: S.xId, buf, dxf: !/^AC1\d{3}$/.test(d.version || ''), P: { marks, h, r: h * 0.5, layers: Lr.defs } });
+  send({ t: 'mkdxf', id: S.xId, buf, dxf: !/^AC1\d{3}$/.test(d.version || ''), P: { marks, h, r: h * 0.5, layers: DR.list.length ? Lr.defs.concat([{ name: 'Рисование', aci: 7 }]) : Lr.defs, shapes: shapesOut(), pd: DR.pd } });
 }
 // ---- PDF report: A4 pages drawn at 200 dpi, a map of the marked area and the table; every page is a JPEG in the PDF ----
 function reportPdf() {
@@ -1909,9 +1929,251 @@ function toggleMeasure() {
   showCard(); req();
 }
 $('rulerChip').addEventListener('click', toggleMeasure);
+$('drawChip').addEventListener('click', toggleDraw);
+
+// ---------- drawing on top of the plan: points, lines, polylines, circles, arcs, rectangles, text ----------
+// Shapes are in drawing units and live on this phone per file (dwgc.dr:<file>) until saved; the DWG itself is not changed,
+// they go into AutoCAD with "Чертёж с отметками" (layer «Рисование») or as a DXF of their own.
+const DR_TOOLS = [
+  ['point', 'Точка', ['Укажите точку']],
+  ['line', 'Отрезок', ['Укажите первую точку', 'Укажите следующую точку']],
+  ['pline', 'Полилиния', ['Укажите первую точку', 'Укажите следующую точку']],
+  ['circle', 'Круг', ['Укажите центр', 'Укажите точку на окружности или введите радиус']],
+  ['arc', 'Дуга', ['Укажите начало дуги', 'Укажите вторую точку дуги', 'Укажите конец дуги']],
+  ['rect', 'Прямоугольник', ['Укажите первый угол', 'Укажите противоположный угол']],
+  ['text', 'Текст', ['Укажите точку вставки текста']],
+  ['erase', 'Стереть', ['Наведите прицел на объект']]
+];
+// colours by AutoCAD index: 7 is white or black as the page
+const DR_COLORS = [[1, '#ff0000', 'Красный'], [2, '#ffff00', 'Жёлтый'], [3, '#00ff00', 'Зелёный'], [4, '#00ffff', 'Голубой'], [5, '#0000ff', 'Синий'], [6, '#ff00ff', 'Пурпурный'], [7, '', 'Белый/чёрный']];
+const PD_MODES = [0, 1, 2, 3, 4, 32, 33, 34, 35, 36, 64, 65, 66, 67, 68, 96, 97, 98, 99, 100];
+const DR = { key: '', tool: 'pline', pts: [], list: [], saved: '[]', hist: [], color: 1, pd: null, savedPd: 'null', ask: false, hit: -1, pu: 'rel' };
+const drKey = () => 'dwgc.dr:' + (S.doc.sample ? '*sample' : S.doc.name);
+const drDirty = () => JSON.stringify(DR.list) !== DR.saved || JSON.stringify(DR.pd) !== DR.savedPd;
+const drCol = ci => { const c = DR_COLORS.find(x => x[0] === ci); return c && c[1] ? c[1] : T.ink; };
+function loadDraw() {
+  DR.key = drKey(); DR.pts = []; DR.hist = []; DR.ask = false; DR.hit = -1;
+  const v = LS.get(DR.key) || {};
+  DR.list = Array.isArray(v.list) ? v.list : []; DR.pd = v.pd || null;
+  DR.saved = JSON.stringify(DR.list); DR.savedPd = JSON.stringify(DR.pd);
+  S.doc.pd0 = S.doc.pd0 || S.doc.pd || { mode: 0, size: 0 };
+  applyPd();
+}
+function applyPd() { if (S.doc) { S.doc.pd = DR.pd || S.doc.pd0; S.ver++; } }
+function saveDraw() {
+  if (DR.list.length || DR.pd) LS.set(DR.key, { list: DR.list, pd: DR.pd }); else LS.del(DR.key);
+  DR.saved = JSON.stringify(DR.list); DR.savedPd = JSON.stringify(DR.pd); drChip(); toast('Рисунок сохранён');
+}
+function discardDraw() {
+  DR.list = JSON.parse(DR.saved); DR.pd = JSON.parse(DR.savedPd); DR.pts = []; DR.hist = []; DR.hit = -1;
+  applyPd(); drChip(); toast('Изменения отменены'); req();
+}
+function drPush() { DR.hist.push(JSON.stringify({ list: DR.list, pd: DR.pd })); if (DR.hist.length > 200) DR.hist.shift(); }
+function drAdd(sh) { drPush(); sh.c = DR.color; DR.list.push(sh); drChip(); }
+function drUndo() {
+  if (DR.pts.length) DR.pts.pop();
+  else if (DR.hist.length) { const v = JSON.parse(DR.hist.pop()); DR.list = v.list; DR.pd = v.pd; applyPd(); }
+  drChip(); showCard(); req();
+}
+const zOf = p => Number.isFinite(p.z) ? p.z : 0;
+// three points on an arc: centre, radius, start and end angles counter-clockwise as in DXF
+function arc3(a, b, c) {
+  const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+  if (Math.abs(d) < 1e-12) return null;
+  const A = a.x * a.x + a.y * a.y, B = b.x * b.x + b.y * b.y, C = c.x * c.x + c.y * c.y;
+  const x = (A * (b.y - c.y) + B * (c.y - a.y) + C * (a.y - b.y)) / d, y = (A * (c.x - b.x) + B * (a.x - c.x) + C * (b.x - a.x)) / d;
+  const r = Math.hypot(a.x - x, a.y - y), an = p => Math.atan2(p.y - y, p.x - x);
+  const ccw = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0;
+  return ccw ? { t: 'arc', x, y, r, a0: an(a), a1: an(c) } : { t: 'arc', x, y, r, a0: an(c), a1: an(a) };
+}
+// the aim is taken as the next point of the current tool
+function drPoint() {
+  const p = S.sel; if (!p) { toast('Сначала коснитесь чертежа'); return; }
+  const q = { x: p.x, y: p.y, z: zOf(p) }, P = DR.pts, t = DR.tool;
+  if (t === 'erase') { drErase(); return; }
+  if (t === 'point') drAdd({ t: 'point', x: q.x, y: q.y, z: q.z });
+  else if (t === 'text') {
+    const str = prompt('Текст надписи'); if (!str || !str.trim()) return;
+    drAdd({ t: 'text', x: q.x, y: q.y, h: labelH(), s: str.trim() });
+  }
+  else if (t === 'line') { if (P.length) drAdd({ t: 'pline', p: [[P[0].x, P[0].y], [q.x, q.y]] }); DR.pts = [q]; }
+  else if (t === 'pline') P.push(q);
+  else if (t === 'circle') { if (!P.length) P.push(q); else { const r = Math.hypot(q.x - P[0].x, q.y - P[0].y); if (r > 0) drAdd({ t: 'circle', x: P[0].x, y: P[0].y, r }); DR.pts = []; } }
+  else if (t === 'rect') {
+    if (!P.length) P.push(q);
+    else { const a = P[0]; if (a.x !== q.x && a.y !== q.y) drAdd({ t: 'pline', p: [[a.x, a.y], [q.x, a.y], [q.x, q.y], [a.x, q.y]], cl: 1 }); DR.pts = []; }
+  }
+  else if (t === 'arc') {
+    if (P.length < 2) P.push(q);
+    else { const a = arc3(P[0], P[1], q); if (a) drAdd(a); else toast('Точки на одной прямой, дуга не строится'); DR.pts = []; }
+  }
+  showCard(); req();
+}
+function drFinish(close) {
+  if (DR.tool === 'pline' && DR.pts.length >= 2) drAdd({ t: 'pline', p: DR.pts.map(q => [q.x, q.y]), cl: close && DR.pts.length >= 3 ? 1 : 0 });
+  DR.pts = []; showCard(); req();
+}
+function drRadius() {
+  const v = parseFloat(String(($('drR') || {}).value || '').replace(',', '.'));
+  if (!(v > 0) || !DR.pts.length) { toast('Введите радиус больше нуля'); return; }
+  drAdd({ t: 'circle', x: DR.pts[0].x, y: DR.pts[0].y, r: v }); DR.pts = []; showCard(); req();
+}
+// distance from a world point to a shape
+function shDist(sh, x, y) {
+  const seg = (x1, y1, x2, y2) => { const dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy, t = L ? Math.min(1, Math.max(0, ((x - x1) * dx + (y - y1) * dy) / L)) : 0; return Math.hypot(x1 + t * dx - x, y1 + t * dy - y); };
+  if (sh.t === 'point' || sh.t === 'text') return Math.hypot(sh.x - x, sh.y - y);
+  if (sh.t === 'circle') return Math.abs(Math.hypot(sh.x - x, sh.y - y) - sh.r);
+  if (sh.t === 'arc') {
+    const a = Math.atan2(y - sh.y, x - sh.x), sw = ((sh.a1 - sh.a0) % TAU + TAU) % TAU, da = ((a - sh.a0) % TAU + TAU) % TAU;
+    if (da <= sw) return Math.abs(Math.hypot(sh.x - x, sh.y - y) - sh.r);
+    return Math.min(Math.hypot(sh.x + sh.r * Math.cos(sh.a0) - x, sh.y + sh.r * Math.sin(sh.a0) - y), Math.hypot(sh.x + sh.r * Math.cos(sh.a1) - x, sh.y + sh.r * Math.sin(sh.a1) - y));
+  }
+  let m = Infinity; const p = sh.p, n = p.length;
+  for (let i = 0; i + 1 < n + (sh.cl ? 1 : 0); i++) { const a = p[i], b = p[(i + 1) % n]; m = Math.min(m, seg(a[0], a[1], b[0], b[1])); }
+  return m;
+}
+function drHit() {
+  if (!S.sel || !DR.list.length) return -1;
+  let best = -1, bd = 14 / S.s;
+  DR.list.forEach((sh, i) => { const d = shDist(sh, S.sel.x, S.sel.y); if (d <= bd) { bd = d; best = i; } });
+  return best;
+}
+function drErase() { const i = drHit(); if (i < 0) { toast('Рядом с прицелом нет нарисованного'); return; } drPush(); DR.list.splice(i, 1); drChip(); showCard(); req(); }
+// snaps on what was drawn: ends, middles, centres, quadrants, nodes
+function drawSnaps(take, wx, wy, wr, os) {
+  const near = (x, y) => Math.abs(x - wx) <= wr && Math.abs(y - wy) <= wr;
+  const pts = DR.pts.length ? DR.pts.map(q => ({ t: 'point', x: q.x, y: q.y, z: q.z })) : [];
+  for (const sh of DR.list.concat(pts)) {
+    if (sh.t === 'point') { if (os.node && near(sh.x, sh.y)) take(sh.x, sh.y, sh.z, KIND.POINT, -1); }
+    else if (sh.t === 'text') { if (os.ins && near(sh.x, sh.y)) take(sh.x, sh.y, 0, KIND.INSERT, -1); }
+    else if (sh.t === 'circle' || sh.t === 'arc') {
+      if (os.cen) take(sh.x, sh.y, 0, KIND.CENTER, -1);
+      if (os.quad && sh.t === 'circle') for (let q = 0; q < 4; q++) take(sh.x + sh.r * Math.cos(q * Math.PI / 2), sh.y + sh.r * Math.sin(q * Math.PI / 2), 0, KIND.QUAD, -1);
+      if (sh.t === 'arc' && os.end) for (const a of [sh.a0, sh.a1]) take(sh.x + sh.r * Math.cos(a), sh.y + sh.r * Math.sin(a), 0, KIND.VERTEX, -1);
+    } else {
+      const p = sh.p, n = p.length;
+      if (os.end) for (const v of p) take(v[0], v[1], 0, KIND.VERTEX, -1);
+      if (os.mid) for (let i = 0; i + 1 < n + (sh.cl ? 1 : 0); i++) { const a = p[i], b = p[(i + 1) % n]; take((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0, KIND.MID, -1); }
+    }
+  }
+}
+// shapes, the one in progress with a rubber band to the aim, and the one to be erased
+function drawShapes(c, s, tx, ty, w, h, live) {
+  const d = S.doc; if (!d || (!DR.list.length && !DR.pts.length)) return;
+  const ox = d.origin[0], oy = d.origin[1], X = x => (x - ox) * s + tx, Y = y => -(y - oy) * s + ty;
+  const pd = d.pd || { mode: 0, size: 0 }, pm = pd.mode | 0, pz = Math.min(80, pd.size > 0 ? pd.size * s : pd.size < 0 ? -pd.size / 100 * h : 0.05 * h);
+  const one = (sh, pth) => {
+    if (sh.t === 'point') { if ((pm & 31) === 0 && !(pm & 96)) pth.rect(X(sh.x) - 2, Y(sh.y) - 2, 4, 4); else pdPath(pth, X(sh.x), Y(sh.y), pm, Math.max(3, pz / 2)); }
+    else if (sh.t === 'circle') { pth.moveTo(X(sh.x) + sh.r * s, Y(sh.y)); pth.arc(X(sh.x), Y(sh.y), sh.r * s, 0, TAU); }
+    else if (sh.t === 'arc') { const a0 = -sh.a0, a1 = -sh.a1; pth.moveTo(X(sh.x + sh.r * Math.cos(sh.a0)), Y(sh.y + sh.r * Math.sin(sh.a0))); pth.arc(X(sh.x), Y(sh.y), sh.r * s, a0, a1, true); }
+    else if (sh.p) { sh.p.forEach((v, i) => i ? pth.lineTo(X(v[0]), Y(v[1])) : pth.moveTo(X(v[0]), Y(v[1]))); if (sh.cl) pth.closePath(); }
+  };
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  DR.list.forEach((sh, i) => {
+    const hi = live && S.mode === 'draw' && DR.tool === 'erase' && i === DR.hit;
+    if (sh.t === 'text') {
+      const px = sh.h * s; if (px < 3) return;
+      c.font = Math.round(px / 0.7) + 'px ' + FONT; c.textAlign = 'left'; c.fillStyle = hi ? T.acc : drCol(sh.c); c.fillText(sh.s, X(sh.x), Y(sh.y)); return;
+    }
+    const pth = new Path2D(); one(sh, pth);
+    c.lineWidth = hi ? 4 : 1.6; c.strokeStyle = hi ? T.acc : drCol(sh.c); if (hi) c.setLineDash([6, 4]); c.stroke(pth); c.setLineDash([]);
+  });
+  const P = DR.pts; if (!P.length || S.mode !== 'draw') return;
+  const a = S.sel || P[P.length - 1], t = DR.tool, pr = new Path2D();
+  if (t === 'circle') { const r = Math.hypot(a.x - P[0].x, a.y - P[0].y); one({ t: 'circle', x: P[0].x, y: P[0].y, r }, pr); one({ p: [[P[0].x, P[0].y], [a.x, a.y]] }, pr); }
+  else if (t === 'rect') one({ p: [[P[0].x, P[0].y], [a.x, P[0].y], [a.x, a.y], [P[0].x, a.y]], cl: 1 }, pr);
+  else if (t === 'arc' && P.length === 2) { const ar = arc3(P[0], P[1], a); if (ar) one(ar, pr); else one({ p: [[P[0].x, P[0].y], [a.x, a.y]] }, pr); }
+  else one({ p: P.map(q => [q.x, q.y]).concat([[a.x, a.y]]) }, pr);
+  c.lineWidth = 1.6; c.strokeStyle = drCol(DR.color); c.setLineDash([7, 5]); c.stroke(pr); c.setLineDash([]);
+  c.fillStyle = drCol(DR.color); for (const q of P) c.fillRect(X(q.x) - 3, Y(q.y) - 3, 6, 6);
+}
+function drChip() {
+  const ch = $('drawChip'); ch.hidden = S.mode !== 'draw';
+  ch.querySelector('b').hidden = !drDirty(); badge();
+}
+function toggleDraw() {
+  if (S.mode !== 'draw') {
+    if (S.mode === 'measure') toggleMeasure();
+    S.mode = 'draw'; DR.pts = []; DR.ask = false; drChip(); showCard(); req(); return;
+  }
+  if (drDirty()) { DR.ask = true; showCard(); return; }
+  leaveDraw();
+}
+function leaveDraw() { S.mode = 'id'; DR.pts = []; DR.ask = false; DR.hit = -1; drChip(); showCard(); req(); }
+const pdIcon = m => { const sv = [], pb = m & 31;
+  if (pb === 0) sv.push('<circle cx="12" cy="12" r="1.6" fill="currentColor"/>');
+  if (pb === 2) sv.push('<path d="M4 12h16M12 4v16"/>'); if (pb === 3) sv.push('<path d="M6.3 6.3l11.4 11.4M6.3 17.7 17.7 6.3"/>'); if (pb === 4) sv.push('<path d="M12 12V4"/>');
+  if (m & 32) sv.push('<circle cx="12" cy="12" r="8"/>'); if (m & 64) sv.push('<path d="M4 4h16v16H4z"/>');
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${sv.join('')}</svg>`; };
+function drCard() {
+  if (DR.ask) return `<div class="ch"><b>Сохранить рисунок?</b></div><p class="hint">Есть изменения, которые ещё не сохранены.</p><div class="act"><button class="btn pri" data-act="drsave_exit">Сохранить</button><button class="btn" data-act="drdrop_exit">Не сохранять</button><button class="btn" data-act="drstay">Продолжить рисовать</button></div>`;
+  const T0 = DR_TOOLS.find(t => t[0] === DR.tool), step = T0[2][Math.min(DR.pts.length, T0[2].length - 1)];
+  const tools = `<div class="drt">${DR_TOOLS.map(t => `<button data-act="drtool" data-v="${t[0]}" aria-pressed="${t[0] === DR.tool}">${t[1]}</button>`).join('')}</div>`;
+  const cols = `<div class="drc">${DR_COLORS.map(c => `<button data-act="drcol" data-v="${c[0]}" aria-pressed="${c[0] === DR.color}" title="${c[2]}" style="background:${c[1] || T.ink}"></button>`).join('')}</div>`;
+  const pd = S.doc.pd || { mode: 0, size: 0 };
+  let extra = '';
+  if (DR.tool === 'point') extra = `<div class="drp">${PD_MODES.map(m => `<button data-act="drpd" data-v="${m}" aria-pressed="${(pd.mode | 0) === m}">${pdIcon(m)}</button>`).join('')}</div>
+    <div class="drs"><label>Размер <input id="drPs" inputmode="decimal" value="${pd.size < 0 ? -pd.size : pd.size > 0 ? pd.size : 5}"></label><div class="seg"><button data-act="drpu" data-v="rel" aria-pressed="${DR.pu === 'rel'}">% экрана</button><button data-act="drpu" data-v="abs" aria-pressed="${DR.pu === 'abs'}">в единицах</button></div><button class="btn" data-act="drpsize">Задать</button></div>`;
+  if (DR.tool === 'circle' && DR.pts.length) extra = `<div class="drs"><label>Радиус <input id="drR" inputmode="decimal"></label><button class="btn" data-act="drrad">Построить</button></div>`;
+  const P = DR.pts, a = S.sel;
+  let info = '';
+  if (a && P.length) { const b = P[P.length - 1], L = Math.hypot(a.x - b.x, a.y - b.y); info = `<p class="near">${DR.tool === 'circle' ? 'R' : 'Длина'} <b>${f3(L)}</b>${DR.tool !== 'circle' ? ` · угол <b>${dms(Math.atan2(a.x - b.x, a.y - b.y) * 180 / Math.PI)}</b>` : ''}</p>`; }
+  else if (a) info = `<p class="near">${a.k ? KIND_NAME[a.k] : 'Без привязки'}: ${axes(a).map(f3).join(' ; ')}</p>`;
+  const act = DR.tool === 'erase' ? `<button class="btn pri" data-act="drpt"${DR.hit < 0 ? ' disabled' : ''}>Стереть</button>` : `<button class="btn pri" data-act="drpt">Указать точку</button>`;
+  const pl = DR.tool === 'pline' || DR.tool === 'line' ? `<button class="btn" data-act="drend"${P.length < (DR.tool === 'line' ? 1 : 2) ? ' disabled' : ''}>Готово</button>${DR.tool === 'pline' ? `<button class="btn" data-act="drclose"${P.length < 3 ? ' disabled' : ''}>Замкнуть</button>` : ''}` : '';
+  const dirty = drDirty();
+  return `<div class="ch"><b>Рисование</b><span class="lay">${DR.list.length ? DR.list.length + ' ' + plural(DR.list.length, 'объект', 'объекта', 'объектов') : 'пока пусто'}${dirty ? ' · не сохранено' : ''}</span></div>${tools}${cols}${extra}
+    <p class="hint">${step}. Коснитесь чертежа, уточните кружком и нажмите «${DR.tool === 'erase' ? 'Стереть' : 'Указать точку'}».</p>${info}
+    <div class="act">${act}${pl}<button class="btn" data-act="drundo"${!P.length && !DR.hist.length ? ' disabled' : ''}>Отменить шаг</button></div>
+    <div class="act"><button class="btn" data-act="drsave"${dirty ? '' : ' disabled'}>Сохранить</button><button class="btn" data-act="drdrop"${dirty ? '' : ' disabled'}>Отменить изменения</button><button class="btn" data-act="drdxf"${DR.list.length ? '' : ' disabled'}>DXF</button><button class="btn" data-act="drexit">Выйти</button></div>`;
+}
+function drAct(a, b) {
+  if (a === 'drtool') { DR.tool = b.dataset.v; DR.pts = []; if (DR.tool === 'point') DR.pu = ((S.doc.pd || {}).size || 0) > 0 ? 'abs' : 'rel'; }
+  else if (a === 'drcol') DR.color = +b.dataset.v;
+  else if (a === 'drpd') { drPush(); DR.pd = { mode: +b.dataset.v, size: (S.doc.pd || {}).size || 0 }; applyPd(); }
+  else if (a === 'drpsize') { const v = parseFloat(String($('drPs').value).replace(',', '.')); if (!(v > 0)) { toast('Размер больше нуля'); return; } drPush(); DR.pd = { mode: (S.doc.pd || {}).mode | 0, size: DR.pu === 'abs' ? v : -v }; applyPd(); }
+  else if (a === 'drpu') DR.pu = b.dataset.v;
+  else if (a === 'drpt') { drPoint(); return; }
+  else if (a === 'drend') drFinish(false);
+  else if (a === 'drclose') drFinish(true);
+  else if (a === 'drrad') { drRadius(); return; }
+  else if (a === 'drundo') { drUndo(); return; }
+  else if (a === 'drsave') saveDraw();
+  else if (a === 'drdrop') { if (confirm('Вернуть рисунок к последнему сохранению?')) discardDraw(); }
+  else if (a === 'drdxf') { shareFile(`${fileBase()} рисунок ${ymd()}.dxf`, 'application/dxf', shapesDxf()); return; }
+  else if (a === 'drexit') { toggleDraw(); return; }
+  else if (a === 'drsave_exit') { saveDraw(); leaveDraw(); return; }
+  else if (a === 'drdrop_exit') { discardDraw(); leaveDraw(); return; }
+  else if (a === 'drstay') DR.ask = false;
+  drChip(); showCard(); req();
+}
+// for DXF: every shape as plain entities in drawing units, colour by index, layer «Рисование»
+function shapesOut() {
+  const deg = a => (a * 180 / Math.PI + 360) % 360;
+  return DR.list.map(sh => sh.t === 'arc' ? { ...sh, a0: deg(sh.a0), a1: deg(sh.a1) } : sh);
+}
+function shapesDxf() {
+  const out = [], fx = v => (Number.isFinite(v) ? v : 0).toFixed(6), L = 'Рисование', pd = S.doc.pd || { mode: 0, size: 0 };
+  const g = (...kv) => { for (let i = 0; i < kv.length; i += 2) out.push(String(kv[i]), String(kv[i + 1])); };
+  g(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$DWGCODEPAGE', 3, 'ANSI_1251', 9, '$PDMODE', 70, pd.mode | 0, 9, '$PDSIZE', 40, fx(pd.size || 0), 0, 'ENDSEC');
+  g(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 1, 0, 'LAYER', 2, dxfText(L), 70, 0, 62, 7, 6, 'CONTINUOUS', 0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
+  for (const sh of shapesOut()) {
+    const l = dxfText(L);
+    if (sh.t === 'point') g(0, 'POINT', 8, l, 62, sh.c, 10, fx(sh.x), 20, fx(sh.y), 30, fx(sh.z));
+    else if (sh.t === 'circle') g(0, 'CIRCLE', 8, l, 62, sh.c, 10, fx(sh.x), 20, fx(sh.y), 30, fx(0), 40, fx(sh.r));
+    else if (sh.t === 'arc') g(0, 'ARC', 8, l, 62, sh.c, 10, fx(sh.x), 20, fx(sh.y), 30, fx(0), 40, fx(sh.r), 50, fx(sh.a0), 51, fx(sh.a1));
+    else if (sh.t === 'text') g(0, 'TEXT', 8, l, 62, sh.c, 10, fx(sh.x), 20, fx(sh.y), 30, fx(0), 40, fx(sh.h), 1, dxfText(sh.s));
+    else if (sh.p.length === 2 && !sh.cl) g(0, 'LINE', 8, l, 62, sh.c, 10, fx(sh.p[0][0]), 20, fx(sh.p[0][1]), 30, fx(0), 11, fx(sh.p[1][0]), 21, fx(sh.p[1][1]), 31, fx(0));
+    else { g(0, 'POLYLINE', 8, l, 62, sh.c, 66, 1, 10, fx(0), 20, fx(0), 30, fx(0), 70, sh.cl ? 1 : 0); for (const v of sh.p) g(0, 'VERTEX', 8, l, 10, fx(v[0]), 20, fx(v[1]), 30, fx(0)); g(0, 'SEQEND', 8, l); }
+  }
+  g(0, 'ENDSEC', 0, 'EOF');
+  return cp1251(out.join('\r\n') + '\r\n');
+}
+addEventListener('beforeunload', e => { if (S.doc && drDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- menu: every function lives here; a new feature is one more item ----------
 const ICON = {
+  pen: '<path d="M4 20l4-1L19.5 7.5a2.1 2.1 0 0 0-3-3L5 16z"/><path d="M14.5 6.5l3 3"/>',
   ruler: '<path d="M3 16.5 16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/>',
   fit: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   layers: '<path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12.5 12 17.5l9.5-5"/><path d="M2.5 16.5 12 21.5l9.5-5"/>',
@@ -1931,13 +2193,13 @@ const ICON = {
 };
 const MENU = [
   ['Измерения', [
-    { id: 'measure', icon: 'ruler', label: 'Линейка', hint: () => S.mode === 'measure' ? 'включена, нажмите, чтобы выйти' : 'расстояние, приращения, дирекционный угол', state: () => S.mode === 'measure' ? 'вкл' : '', run: toggleMeasure }
+    { id: 'measure', icon: 'ruler', label: 'Линейка', hint: () => S.mode === 'measure' ? 'включена, нажмите, чтобы выйти' : 'расстояние, приращения, дирекционный угол', off: () => S.mode === 'draw', state: () => S.mode === 'measure' ? 'вкл' : '', run: toggleMeasure }
   ]],
   ['Разбивка', [
     { id: 'stake', icon: 'flag', label: 'Отметки выноса', hint: () => { const n = MK.list.length, d = MK.list.filter(m => m.t).length; return n ? `вынесено ${d}, осталось ${n - d}` : 'какие точки уже вынесены, а какие нет'; }, run: () => openPanel('stake') },
     { id: 'mksave', icon: 'save', label: 'Сохранить таблицу', hint: () => inCloud() ? 'таблица для Excel, копия уже в облаке' : saveHint(), state: () => { const n = MK.list.length && !inCloud() ? unsaved() : 0; return n ? String(n) : ''; }, off: () => !MK.list.length, run: saveTable },
     { id: 'mkpdf', icon: 'doc', label: 'Отчёт PDF', hint: () => 'схема и таблица точек с временем выноса', off: () => !MK.list.length, run: reportPdf },
-    { id: 'mkdwg', icon: 'sheet', label: 'Чертёж с отметками', hint: () => S.doc && S.doc.sample ? 'только для открытого файла, не для примера' : 'весь чертёж в DXF, открывается в AutoCAD', off: () => !MK.list.length || !S.doc || !S.doc.file, run: drawingDxf },
+    { id: 'mkdwg', icon: 'sheet', label: 'Чертёж с отметками', hint: () => S.doc && S.doc.sample ? 'только для открытого файла, не для примера' : DR.list.length ? 'весь чертёж в DXF вместе с рисунком' : 'весь чертёж в DXF, открывается в AutoCAD', off: () => !(MK.list.length || DR.list.length) || !S.doc || !S.doc.file, run: drawingDxf },
     { id: 'mkdxf', icon: 'pin', label: 'Только отметки в DXF', hint: () => 'вставить в свой чертёж в AutoCAD', off: () => !MK.list.length, run: () => shareFile(`${fileBase()} вынос ${ymd()}.dxf`, 'application/dxf', marksDxf()) },
     { id: 'mkload', icon: 'upload', label: 'Загрузить таблицу', hint: () => 'сохранённые отметки или каталог координат', run: () => $('mkfile').click() }
   ]],
@@ -1947,6 +2209,7 @@ const MENU = [
     { id: 'team', icon: 'team', label: () => { if (!inCloud()) return 'Работа вдвоём'; const w = dwgOf(MK.oid), r = w && dirOf(w.root); return r ? `Папка «${r.name}»` : `Объект «${MK.o.name}»`; }, hint: teamHint, when: () => !!CLOUD, off: () => !S.doc || S.doc.sample, run: () => openPanel('team') }
   ]],
   ['Чертёж', [
+    { id: 'draw', icon: 'pen', label: 'Рисование', hint: () => S.mode === 'draw' ? 'включено, нажмите, чтобы выйти' : 'точки, отрезки, полилинии, круги, дуги, текст', state: () => S.mode === 'draw' ? (drDirty() ? 'не сохр.' : 'вкл') : '', off: () => !S.doc, run: toggleDraw },
     { id: 'fit', icon: 'fit', label: 'Показать весь чертёж', hint: () => 'вписать чертёж в экран', run: () => { S.hi = null; fit(); } },
     { id: 'layers', icon: 'layers', label: 'Слои', hint: () => { const L = S.doc ? S.doc.layers.filter(l => l.n > 0 || l.on) : []; return `видно ${L.filter(l => l.on).length} из ${L.length}`; }, run: () => openPanel('layers') },
     { id: 'find', icon: 'search', label: 'Найти подпись', hint: () => 'номер точки или любой текст', run: () => openPanel('find') }
@@ -2093,6 +2356,7 @@ function startWorker() {
 // cloud: { oid, vid } of a drawing from the cloud
 async function openFile(file, cloud) {
   if (!file) return;
+  if (S.doc && drDirty()) { if (confirm('В открытом чертеже не сохранён рисунок. Сохранить его?')) saveDraw(); else discardDraw(); }
   closePanel(); xClose(); S.err = null; S.busy = file.name; S.pending = file; S.pendingCloud = cloud || null; S.reqId = (S.reqId || 0) + 1;
   showCard(); loadUi({ stage: S.wasm && S.wasm.ready ? 'read' : 'wasm', got: S.wasm?.got || 0, total: S.wasm?.total || 7879352 });
   try {
@@ -2113,7 +2377,7 @@ function setDoc(out, name, sample, cloud) {
   }
   S.doc = { ...out, name, sample, cloud: cloud || null, patPts: out.groups.reduce((n, g) => n + (g.kind === 3 ? g.d.length / 2 : 0), 0) };
   S.sel = S.ma = S.mb = S.hi = S.tip = S.cand = S.drag = null; S.err = null; S.act = 1; S.ver++;
-  loadMarks();
+  loadMarks(); loadDraw(); if (S.mode === 'draw') drChip();
   header(); showCard(); fit();
 }
 

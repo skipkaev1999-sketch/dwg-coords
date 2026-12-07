@@ -166,14 +166,33 @@ export function mergeMarks(bytes, P) {
     if (m.t1) text(m.t1, m.x + P.r * 1.4, m.y + P.r * 0.3, P.h);
     if (m.t2) text(m.t2, m.x + P.r * 1.4, m.y - P.r * 0.3 - P.h * 0.7, P.h * 0.7);
   }
+  for (const sh of P.shapes || []) {
+    const L = 'Рисование', hd = (type, sub) => { head(type, sub, L); g(62, sh.c); };
+    if (sh.t === 'point') { hd('POINT', 'AcDbPoint'); g(10, num(sh.x)); g(20, num(sh.y)); g(30, num(sh.z)); }
+    else if (sh.t === 'circle' || sh.t === 'arc') {
+      hd(sh.t === 'arc' ? 'ARC' : 'CIRCLE', 'AcDbCircle'); g(10, num(sh.x)); g(20, num(sh.y)); g(30, 0); g(40, num(sh.r));
+      if (sh.t === 'arc') { if (modern) g(100, 'AcDbArc'); g(50, num(sh.a0)); g(51, num(sh.a1)); }
+    }
+    else if (sh.t === 'text') { hd('TEXT', 'AcDbText'); g(10, num(sh.x)); g(20, num(sh.y)); g(30, 0); g(40, num(sh.h)); g(1, String(sh.s).replace(/[\r\n]+/g, ' ')); if (modern) g(100, 'AcDbText'); }
+    else if (sh.p.length === 2 && !sh.cl) { hd('LINE', 'AcDbLine'); g(10, num(sh.p[0][0])); g(20, num(sh.p[0][1])); g(30, 0); g(11, num(sh.p[1][0])); g(21, num(sh.p[1][1])); g(31, 0); }
+    else if (modern) { hd('LWPOLYLINE', 'AcDbPolyline'); g(90, sh.p.length); g(70, sh.cl ? 1 : 0); for (const v of sh.p) { g(10, num(v[0])); g(20, num(v[1])); } }
+    else { head('POLYLINE', '', L); g(62, sh.c); g(66, 1); g(10, 0); g(20, 0); g(30, 0); g(70, sh.cl ? 1 : 0); for (const v of sh.p) { g(0, 'VERTEX'); g(8, L); g(10, num(v[0])); g(20, num(v[1])); g(30, 0); } g(0, 'SEQEND'); g(8, L); }
+  }
   const entText = out.join(NL) + NL;
   // splice from the end of the file backwards so earlier offsets stay valid
   const parts = [];
   let tail = s.length;
   const cut = (pos, ins, skip = 0) => { parts.push(s.slice(pos + skip, tail), ins); tail = pos; };
-  cut(entEnd.index + 1, entText);
-  if (layIns >= 0) cut(layIns, layText);
-  if (modern) { const p = seed.index + seed[1].length; cut(p, next.toString(16).toUpperCase(), seed[2].length); }
+  const edits = [[entEnd.index + 1, entText, 0]];
+  if (layIns >= 0) edits.push([layIns, layText, 0]);
+  if (modern) edits.push([seed.index + seed[1].length, next.toString(16).toUpperCase(), seed[2].length]);
+  // the point style chosen on the phone goes into the header, where the file has these variables
+  if (P.pd) for (const [name, code, v] of [['PDMODE', 70, P.pd.mode], ['PDSIZE', 40, P.pd.size]]) {
+    const m = new RegExp('(\\$' + name + '\\r?\\n *' + code + '\\r?\\n *)([^\\r\\n]*)').exec(s);
+    if (m) edits.push([m.index + m[1].length, num(v), m[2].length]);
+  }
+  edits.sort((a, b) => b[0] - a[0]);
+  for (const [pos, ins, skip] of edits) cut(pos, ins, skip);
   parts.push(s.slice(0, tail));
   return strBin(parts.reverse().join(''));
 }
