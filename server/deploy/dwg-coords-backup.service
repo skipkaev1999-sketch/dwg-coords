@@ -1,0 +1,18 @@
+[Unit]
+Description=Копия облака «Координаты с чертежа» за день
+
+[Service]
+Type=oneshot
+User=dwgcoords
+Group=dwgcoords
+ExecStart=/usr/bin/node --no-warnings /opt/dwg-coords/deploy/backup.mjs
+Environment=DATA=/var/lib/dwg-coords
+StateDirectory=dwg-coords
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/opt/projects
+PrivateNetwork=yes
+NoNewPrivileges=yes
+PrivateTmp=yes

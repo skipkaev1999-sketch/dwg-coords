@@ -1,0 +1,21 @@
+# HTTPS для облака «Координаты с чертежа». Снаружи открыт только порт 443, сертификат проверяется через него же.
+# Файл ставит install.sh, правьте его в репозитории.
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+v1303258.hosted-by-vdsina.com {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	request_body {
+		max_size 5MB
+	}
+	reverse_proxy 127.0.0.1:8787
+}

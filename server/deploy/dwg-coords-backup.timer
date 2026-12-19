@@ -1,0 +1,9 @@
+[Unit]
+Description=Копия облака «Координаты с чертежа» раз в сутки
+
+[Timer]
+OnCalendar=*-*-* 04:20
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

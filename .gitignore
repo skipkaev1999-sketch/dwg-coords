@@ -1,4 +1,4 @@
 lib/
 .DS_Store
-server/.wrangler/
+server/data/
 node_modules/

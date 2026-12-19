@@ -1,0 +1,7 @@
+{
+  "name": "dwg-coords-server",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node node.js" }
+}

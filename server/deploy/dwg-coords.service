@@ -1,0 +1,42 @@
+[Unit]
+Description=Облако «Координаты с чертежа»: папки, чертежи, отметки
+After=network.target
+
+[Service]
+User=dwgcoords
+Group=dwgcoords
+ExecStart=/usr/bin/node --no-warnings /opt/dwg-coords/node.js
+Environment=NODE_ENV=production PORT=8787 DATA=/var/lib/dwg-coords SPACE_GB=20
+Environment=ORIGINS=https://skipkaev1999-sketch.github.io
+StateDirectory=dwg-coords
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=2
+MemoryMax=600M
+# на сервере лежат ключи других проектов: службе они не видны, а наружу она сама ничего не открывает
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/opt/projects -/opt/tg-pult -/opt/tg-pult.old -/opt/claude-tg-bot -/var/lib/tg-pult -/var/lib/claude-tg-bot
+IPAddressDeny=any
+IPAddressAllow=localhost
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

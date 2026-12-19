@@ -1,6 +1,7 @@
 // Cloud of «Координаты с чертежа»: sign-in with passkeys, folders shared by an invite link, drawings kept in them,
 // stakeout marks synced between phones, and a log of every change with the server's own time.
-// Cloudflare Worker + D1 for everything but the drawings' bytes, which are in KV. Only the sites listed in ORIGINS may call it.
+// The requests themselves; node.js next to it gives them the database (env.DB) and the place for files (env.FILES).
+// Only the sites listed in ORIGINS may call it.
 
 const enc = new TextEncoder();
 const b64u = u8 => { let s = ''; for (const c of u8) s += String.fromCharCode(c); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -19,8 +20,9 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 const str = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
 const num = v => v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v;
 const EPS = 6e-4, COLORS = 8, TTL = 5 * 60e3, MAXCH = 500;
-// drawings go up and down in parts of 4 MB, one KV value each; KV holds 1 GB on the free plan, some of it stays spare
-const PART = 4 * 1048576, MAXFILE = 100 * 1048576, SPACE = 950 * 1048576;
+// drawings go up and down in parts of 4 MB; env.SPACE is the room for all of them in bytes
+const PART = 4 * 1048576, MAXFILE = 100 * 1048576;
+const space = env => +env.SPACE || 950 * 1048576;
 const ID = '[A-Za-z0-9_-]{8,40}';
 // the people of a drawing or folder: members of it and of its top folder in the order they joined, then those who left but staked marks
 const PEOPLE = `SELECT u.id, u.name, u.color, m.joined FROM users u
@@ -112,7 +114,7 @@ async function route(req, env, url, origin) {
   }
 
   const me = await auth(req, db);
-  if (p === '/api/me' && m === 'GET') return json({ me, ...await treeOf(db, me.id) });
+  if (p === '/api/me' && m === 'GET') return json({ me, ...await treeOf(db, me.id, space(env)) });
   if (p === '/api/me' && m === 'PATCH') {
     const name = str(body.name, 40) || me.name, color = body.color == null ? me.color : Math.max(0, Math.min(COLORS - 1, body.color | 0));
     await db.prepare('UPDATE users SET name = ?, color = ? WHERE id = ?').bind(name, color, me.id).run();
@@ -260,19 +262,23 @@ async function access(db, oid, uid) {
   return o;
 }
 
-// into another folder; a top folder stays at the top, a folder never goes inside itself
+// into another folder, never inside itself; a top folder only while nobody else is in it, they would lose what is inside
 async function move(db, o, to, uid) {
-  const t = await access(db, to, uid);
+  const t = await access(db, to, uid), top = o.kind === 'dir' && o.root === o.id;
   if (t.kind !== 'dir' || t.gone) fail(400, 'перенести можно только в папку');
-  if (o.kind === 'dir' && o.root === o.id) fail(400, 'общую папку нельзя вложить в другую');
   if (t.id === o.parent) return;
+  if (top) {
+    if (o.owner !== uid) fail(403, 'эту папку может перенести только тот, кто её создал');
+    if (await db.prepare('SELECT 1 AS y FROM members WHERE object_id = ? AND user_id != ? LIMIT 1').bind(o.id, uid).first()) fail(400, 'в этой папке есть напарники, её нельзя вложить в другую');
+  }
   if (o.kind === 'dir') {
     const loop = await db.prepare(`WITH RECURSIVE up(id, parent) AS (SELECT id, parent FROM objects WHERE id = ?1
       UNION ALL SELECT x.id, x.parent FROM objects x JOIN up ON x.id = up.parent) SELECT 1 AS y FROM up WHERE id = ?2`).bind(t.id, o.id).first();
     if (loop) fail(400, 'папку нельзя перенести внутрь неё самой');
   }
-  // the whole branch now belongs to the people of the new top folder
+  // the whole branch now belongs to the people of the new top folder; an invite to a former top folder stops working
   await db.batch([
+    ...(top ? [db.prepare('DELETE FROM members WHERE object_id = ?').bind(o.id), db.prepare('UPDATE objects SET invite = NULL WHERE id = ?').bind(o.id)] : []),
     db.prepare('UPDATE objects SET parent = ? WHERE id = ?').bind(t.id, o.id),
     db.prepare(`WITH RECURSIVE sub(id) AS (SELECT ?1 UNION ALL SELECT x.id FROM objects x JOIN sub ON x.parent = sub.id)
       UPDATE objects SET root = ?2 WHERE id IN (SELECT id FROM sub)`).bind(o.id, t.root)
@@ -305,7 +311,7 @@ async function upload(env, dir, me, body) {
   const stale = (await db.prepare('SELECT id, parts FROM versions WHERE ready = 0 AND created < ?').bind(now - 864e5).all()).results;
   if (stale.length) { await db.prepare('DELETE FROM versions WHERE ready = 0 AND created < ?').bind(now - 864e5).run(); await dropParts(env, stale); }
   const used = await db.prepare('SELECT coalesce(sum(size), 0) AS s FROM versions').first();
-  if (used.s + size > SPACE) fail(507, 'в облаке кончилось место: удалите ненужные чертежи');
+  if (used.s + size > space(env)) fail(507, 'в облаке кончилось место: удалите ненужные чертежи');
   if (!d) {
     oid = rnd(12);
     q.push(db.prepare("INSERT INTO objects (id, name, owner, created, kind, parent, root) VALUES (?, ?, ?, ?, 'dwg', ?, ?)").bind(oid, baseName(name).slice(0, 80), me.id, now, dir.id, dir.root));
@@ -320,7 +326,7 @@ async function dropParts(env, vs) {
 }
 
 // everything one person sees, in one go: folders, drawings with their latest file and counts of marks, people of the top folders
-async function treeOf(db, uid) {
+async function treeOf(db, uid, total) {
   const [objs, files, vers, marks, ppl, used] = (await db.batch([
     db.prepare(`SELECT id, kind, name, parent, root, owner, created FROM objects WHERE id IN (${VISIBLE}) ORDER BY created DESC`).bind(uid),
     db.prepare(`SELECT object_id, name FROM files WHERE object_id IN (${VISIBLE})`).bind(uid),
@@ -344,7 +350,7 @@ async function treeOf(db, uid) {
     if (o.kind === 'dir') dirs.push(it);
     else objects.push({ ...it, files: F[o.id] || [], ver: V[o.id] || null, done: M[o.id] ? M[o.id][0] : 0, total: M[o.id] ? M[o.id][1] : 0 });
   }
-  return { objects, dirs, people, space: { used: used[0].s, total: SPACE } };
+  return { objects, dirs, people, space: { used: used[0].s, total } };
 }
 
 // ---- sync: the phone sends what changed on it and gets everything changed since its cursor ----
