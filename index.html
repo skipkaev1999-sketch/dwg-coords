@@ -700,7 +700,9 @@ function nearLabels(p) {
 }
 function onTap(x, y) {
   if (!S.doc) return;
-  commit(pick(x, y), true);
+  const h = pick(x, y);
+  DR.tapAt = { x: (x - S.tx) / S.s + S.doc.origin[0], y: (S.ty - y) / S.s + S.doc.origin[1], sel: h };
+  commit(h, true);
 }
 
 // ---------- readout card ----------
@@ -1993,12 +1995,12 @@ const DR_TOOLS = [
 // colours by AutoCAD index: 7 is white or black as the page
 const DR_COLORS = [[1, '#ff0000', 'Красный'], [2, '#ffff00', 'Жёлтый'], [3, '#00ff00', 'Зелёный'], [4, '#00ffff', 'Голубой'], [5, '#0000ff', 'Синий'], [6, '#ff00ff', 'Пурпурный'], [7, '', 'Белый/чёрный']];
 const PD_MODES = [0, 1, 2, 3, 4, 32, 33, 34, 35, 36, 64, 65, 66, 67, 68, 96, 97, 98, 99, 100];
-const DR = { key: '', tool: 'pline', pts: [], list: [], saved: '[]', hist: [], color: 1, pd: null, savedPd: 'null', ask: false, hit: -1, pu: 'rel', min: false };
+const DR = { key: '', tool: 'pline', pts: [], list: [], saved: '[]', hist: [], color: 1, redo: [], back: 'pline', tapAt: null, pd: null, savedPd: 'null', ask: false, hit: -1, pu: 'rel', min: false };
 const drKey = () => 'dwgc.dr:' + (S.doc.sample ? '*sample' : S.doc.name);
 const drDirty = () => JSON.stringify(DR.list) !== DR.saved || JSON.stringify(DR.pd) !== DR.savedPd;
 const drCol = ci => { const c = DR_COLORS.find(x => x[0] === ci); return c && c[1] ? c[1] : T.ink; };
 function loadDraw() {
-  DR.key = drKey(); DR.pts = []; DR.hist = []; DR.ask = false; DR.hit = -1;
+  DR.key = drKey(); DR.pts = []; DR.hist = []; DR.redo = []; DR.tapAt = null; DR.ask = false; DR.hit = -1;
   const v = LS.get(DR.key) || {};
   DR.list = Array.isArray(v.list) ? v.list : []; DR.pd = v.pd || null;
   DR.saved = JSON.stringify(DR.list); DR.savedPd = JSON.stringify(DR.pd);
@@ -2011,15 +2013,21 @@ function saveDraw() {
   DR.saved = JSON.stringify(DR.list); DR.savedPd = JSON.stringify(DR.pd); drChip(); toast('Рисунок сохранён');
 }
 function discardDraw() {
-  DR.list = JSON.parse(DR.saved); DR.pd = JSON.parse(DR.savedPd); DR.pts = []; DR.hist = []; DR.hit = -1;
+  DR.list = JSON.parse(DR.saved); DR.pd = JSON.parse(DR.savedPd); DR.pts = []; DR.hist = []; DR.redo = []; DR.hit = -1;
   applyPd(); drChip(); toast('Изменения отменены'); req();
 }
-function drPush() { DR.hist.push(JSON.stringify({ list: DR.list, pd: DR.pd })); if (DR.hist.length > 200) DR.hist.shift(); }
+const drState = () => JSON.stringify({ list: DR.list, pd: DR.pd });
+function drSet(j) { const v = JSON.parse(j); DR.list = v.list; DR.pd = v.pd; applyPd(); }
+function drPush() { DR.redo = []; DR.hist.push(drState()); if (DR.hist.length > 200) DR.hist.shift(); }
 function drAdd(sh) { drPush(); sh.c = DR.color; DR.list.push(sh); drChip(); }
 function drUndo() {
   if (DR.pts.length) DR.pts.pop();
-  else if (DR.hist.length) { const v = JSON.parse(DR.hist.pop()); DR.list = v.list; DR.pd = v.pd; applyPd(); }
+  else if (DR.hist.length) { DR.redo.push(drState()); drSet(DR.hist.pop()); }
   drChip(); showCard(); req();
+}
+function drRedo() {
+  if (!DR.redo.length) return;
+  DR.hist.push(drState()); drSet(DR.redo.pop()); DR.pts = []; drChip(); showCard(); req();
 }
 const zOf = p => Number.isFinite(p.z) ? p.z : 0;
 // three points on an arc: centre, radius, start and end angles counter-clockwise as in DXF
@@ -2067,7 +2075,8 @@ function drRadius() {
 // distance from a world point to a shape
 function shDist(sh, x, y) {
   const seg = (x1, y1, x2, y2) => { const dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy, t = L ? Math.min(1, Math.max(0, ((x - x1) * dx + (y - y1) * dy) / L)) : 0; return Math.hypot(x1 + t * dx - x, y1 + t * dy - y); };
-  if (sh.t === 'point' || sh.t === 'text') return Math.hypot(sh.x - x, sh.y - y);
+  if (sh.t === 'point') return Math.hypot(sh.x - x, sh.y - y);
+  if (sh.t === 'text') { const w = sh.h * 0.85 * sh.s.length; return Math.hypot(x - Math.min(sh.x + w, Math.max(sh.x, x)), y - Math.min(sh.y + sh.h, Math.max(sh.y, y))); }
   if (sh.t === 'circle') return Math.abs(Math.hypot(sh.x - x, sh.y - y) - sh.r);
   if (sh.t === 'arc') {
     const a = Math.atan2(y - sh.y, x - sh.x), sw = ((sh.a1 - sh.a0) % TAU + TAU) % TAU, da = ((a - sh.a0) % TAU + TAU) % TAU;
@@ -2080,8 +2089,9 @@ function shDist(sh, x, y) {
 }
 function drHit() {
   if (!S.sel || !DR.list.length) return -1;
-  let best = -1, bd = 14 / S.s;
-  DR.list.forEach((sh, i) => { const d = shDist(sh, S.sel.x, S.sel.y); if (d <= bd) { bd = d; best = i; } });
+  const t = DR.tapAt && DR.tapAt.sel === S.sel ? DR.tapAt : null, q = t || S.sel;
+  let best = -1, bd = (t ? 22 : 14) / S.s;
+  DR.list.forEach((sh, i) => { const d = shDist(sh, q.x, q.y); if (d <= bd) { bd = d; best = i; } });
   return best;
 }
 function drErase() { const i = drHit(); if (i < 0) { toast('Рядом с прицелом нет нарисованного'); return; } drPush(); DR.list.splice(i, 1); drChip(); showCard(); req(); }
@@ -2154,7 +2164,7 @@ const pdIcon = m => { const sv = [], pb = m & 31;
 function drCard() {
   if (DR.ask) return `<div class="ch"><b>Сохранить рисунок?</b></div><p class="hint">Есть изменения, которые ещё не сохранены.</p><div class="act"><button class="btn pri" data-act="drsave_exit">Сохранить</button><button class="btn" data-act="drdrop_exit">Не сохранять</button><button class="btn" data-act="drstay">Продолжить рисовать</button></div>`;
   const T0 = DR_TOOLS.find(t => t[0] === DR.tool), step = T0[2][Math.min(DR.pts.length, T0[2].length - 1)];
-  const tools = `<div class="drt">${DR_TOOLS.map(t => `<button data-act="drtool" data-v="${t[0]}" aria-pressed="${t[0] === DR.tool}">${t[1]}</button>`).join('')}</div>`;
+  const tools = `<div class="drt">${DR_TOOLS.filter(t => t[0] !== 'erase').map(t => `<button data-act="drtool" data-v="${t[0]}" aria-pressed="${t[0] === DR.tool}">${t[1]}</button>`).join('')}</div>`;
   const cols = `<div class="drc">${DR_COLORS.map(c => `<button data-act="drcol" data-v="${c[0]}" aria-pressed="${c[0] === DR.color}" title="${c[2]}" style="background:${c[1] || T.ink}"></button>`).join('')}</div>`;
   const pd = S.doc.pd || { mode: 0, size: 0 };
   let extra = '';
@@ -2167,13 +2177,14 @@ function drCard() {
   else if (a) info = `<p class="near">${a.k ? KIND_NAME[a.k] : 'Без привязки'}: ${axes(a).map(f3).join(' ; ')}</p>`;
   const act = DR.tool === 'erase' ? `<button class="btn pri" data-act="drpt"${DR.hit < 0 ? ' disabled' : ''}>Стереть</button>` : `<button class="btn pri" data-act="drpt">Указать точку</button>`;
   const pl = DR.tool === 'pline' || DR.tool === 'line' ? `<button class="btn" data-act="drend"${P.length < (DR.tool === 'line' ? 1 : 2) ? ' disabled' : ''}>Готово</button>${DR.tool === 'pline' ? `<button class="btn" data-act="drclose"${P.length < 3 ? ' disabled' : ''}>Замкнуть</button>` : ''}` : '';
+  const edit = `<div class="act"><button class="btn" data-act="drundo"${!P.length && !DR.hist.length ? ' disabled' : ''}>↶ Отменить</button><button class="btn" data-act="drredo"${DR.redo.length ? '' : ' disabled'}>↷ Вернуть</button>${DR.tool === 'erase' ? '<button class="btn" data-act="drerase">К рисованию</button>' : `<button class="btn" data-act="drerase"${DR.list.length ? '' : ' disabled'}>Удалить объект</button>`}</div>`;
   const dirty = drDirty();
   const tg = `<button class="btn drmin" data-act="drmin">${DR.min ? 'Инструменты ▴' : 'Свернуть ▾'}</button>`;
   if (DR.min) return `<div class="ch"><b>${T0[1]}</b><span class="lay">${step}${dirty ? ' · не сохранено' : ''}</span>${tg}</div>${info}
-    <div class="act">${act}${pl}<button class="btn" data-act="drundo"${!P.length && !DR.hist.length ? ' disabled' : ''}>Отменить шаг</button></div>`;
+    <div class="act">${act}${pl}</div>${edit}`;
   return `<div class="ch"><b>Рисование</b>${tg}<span class="lay">${DR.list.length ? DR.list.length + ' ' + plural(DR.list.length, 'объект', 'объекта', 'объектов') : 'пока пусто'}${dirty ? ' · не сохранено' : ''}</span></div>${tools}${cols}${extra}
-    <p class="hint">${step}. Коснитесь чертежа, уточните кружком и нажмите «${DR.tool === 'erase' ? 'Стереть' : 'Указать точку'}».</p>${info}
-    <div class="act">${act}${pl}<button class="btn" data-act="drundo"${!P.length && !DR.hist.length ? ' disabled' : ''}>Отменить шаг</button></div>
+    <p class="hint">${step}. ${DR.tool === 'erase' ? 'Коснитесь нарисованного, оно подсветится, и нажмите «Стереть»' : 'Коснитесь чертежа, уточните кружком и нажмите «Указать точку»'}.</p>${info}
+    <div class="act">${act}${pl}</div>${edit}
     <div class="act"><button class="btn" data-act="drsave"${dirty ? '' : ' disabled'}>Сохранить</button><button class="btn" data-act="drdrop"${dirty ? '' : ' disabled'}>Отменить изменения</button><button class="btn" data-act="drdxf"${DR.list.length ? '' : ' disabled'}>DXF</button><button class="btn" data-act="drexit">Выйти</button></div>`;
 }
 function drAct(a, b) {
@@ -2188,6 +2199,8 @@ function drAct(a, b) {
   else if (a === 'drclose') drFinish(true);
   else if (a === 'drrad') { drRadius(); return; }
   else if (a === 'drundo') { drUndo(); return; }
+  else if (a === 'drredo') { drRedo(); return; }
+  else if (a === 'drerase') { if (DR.tool === 'erase') DR.tool = DR.back; else { DR.back = DR.tool; DR.tool = 'erase'; } DR.pts = []; }
   else if (a === 'drsave') saveDraw();
   else if (a === 'drdrop') { if (confirm('Вернуть рисунок к последнему сохранению?')) discardDraw(); }
   else if (a === 'drdxf') { shareFile(`${fileBase()} рисунок ${ymd()}.dxf`, 'application/dxf', shapesDxf()); return; }
