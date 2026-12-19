@@ -1,6 +1,6 @@
 // Cloud for the app: sign-in with a passkey (Face ID, fingerprint), folders shared by a link, drawings kept in them,
 // marks synced between phones.
-// The server is a Cloudflare Worker, its code is in server/. Without it everything still works, marks just stay on the phone.
+// The server's code is in server/. Without it everything still works, marks just stay on the phone.
 
 // person colours: light theme, dark theme, AutoCAD colour index for DXF, name
 export const PAL = [
