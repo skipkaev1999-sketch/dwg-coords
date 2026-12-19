@@ -170,6 +170,16 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .crumbs>span{color:var(--mut)}
 .crumbs p{flex-basis:100%;margin:0 6px;color:var(--mut);font-size:14px}
 .crumbs p button{min-height:32px;padding:0 4px}
+.crumbs .act{flex-basis:100%;margin:6px 6px 0}
+.crumbs .act button,.crumbs .act button.btn{min-height:44px;padding:0 14px;border:1px solid var(--rule);background:var(--card);color:var(--ink);font-size:16px;font-weight:500;text-decoration:none}
+.crumbs .act button.pri{background:var(--acc);border-color:var(--acc);color:#16191c;font-weight:600}
+.crumbs .act b{flex:1;align-self:center;padding:0;overflow-wrap:anywhere}
+.crumbs .mvh{flex-wrap:nowrap;margin:0 6px 2px;color:inherit;font-size:15px}
+.ck{width:22px;height:22px;flex:none;border:2px solid var(--mut);border-radius:6px;display:grid;place-items:center}
+.ck svg{width:16px;height:16px;fill:none;stroke:#16191c;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}
+[aria-checked=true]>.ck{background:var(--acc);border-color:var(--acc)}
+[aria-checked=true]>.ck svg{visibility:visible}
+.list button:disabled{opacity:.45}
 .fi{width:22px;height:22px;fill:none;stroke:var(--acc-ink);stroke-width:1.8;stroke-linejoin:round;flex:none}
 .list li.fr{display:flex;align-items:center}
 .list li.fr>button:first-child{flex:1;width:auto}
@@ -193,6 +203,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 @media (max-width:600px){
 #card{left:8px;right:8px;width:auto;bottom:max(8px,env(safe-area-inset-bottom));padding:10px 14px 12px}
 #panel{top:auto;left:0;right:0;bottom:0;width:auto;height:min(66%,560px);border-radius:16px 16px 0 0;border-bottom:0;padding-bottom:env(safe-area-inset-bottom)}
+#panel.tall{height:min(84%,760px)}
 }
 @media (prefers-reduced-motion:reduce){.pbar i{transition:none}}
 </style>
@@ -1411,7 +1422,7 @@ function dirOf(id) { return id ? C.dirs.find(d => d.id === id) : null; }
 function itemOf(id) { return dwgOf(id) || dirOf(id); }
 // the folders from the top down to this one
 function pathOf(id) { const out = []; let d = dirOf(id), k = 0; while (d && k++ < 50) { out.unshift(d); d = dirOf(d.parent); } return out; }
-const sizeTxt = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
+const sizeTxt = n => n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1).replace('.', ',').replace(',0', '') + ' ГБ' : n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
 const byRu = (a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true });
 const seesTxt = root => { const ps = (C.people[root] || []).filter(p => !C.me || p.id !== C.me.id).map(p => p.name); return ps.length ? 'вы и ' + ps.join(', ') : 'только вы'; };
 // drawings opened once stay on the phone: the newest version opened of each
@@ -1473,6 +1484,7 @@ function checkNewer() {
 S.dir = LS.get('dwgc.dir', '') || ''; S.ups = [];
 const ICO = {
   dir: '<svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5h6l2 2h10V19H3z"/></svg>',
+  ck: '<i class="ck"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i>',
   dwg: '<svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5"/></svg>'
 };
 const nOf = (n, a, b, c) => `${n} ${plural(n, a, b, c)}`;
@@ -1487,43 +1499,52 @@ function fillFiles() {
   }
   if (S.dir && !dirOf(S.dir)) S.dir = '';
   LS.set('dwgc.dir', S.dir);
+  if (S.moving) { fillMove(); return; }
   const cur = dirOf(S.dir), path = pathOf(S.dir);
   nav.innerHTML = (cur ? '<button data-dir="">Все папки</button>' : '<b>Все папки</b>') + path.map((d, i) => '<span aria-hidden="true">›</span>' + (i === path.length - 1 ? `<b aria-current="page">${esc(d.name)}</b>` : `<button data-dir="${d.id}">${esc(d.name)}</button>`)).join('')
     + (cur ? `<p>Видят: ${esc(seesTxt(cur.root))} · <button data-fa="inv" data-id="${cur.root}">Пригласить</button></p>` : '');
   if (cur) preInvite(cur.root, '');
+  const pick = S.pick;
   const dirs = C.dirs.filter(d => d.parent === S.dir && (S.dir || d.root === d.id)).sort(byRu);
   const dwgs = C.objects.filter(o => S.dir ? o.parent === S.dir : !o.parent || !dirOf(o.parent)).sort(byRu);
+  const can = [...dirs, ...dwgs].filter(canMove);
+  if (pick) for (const id of pick) if (!can.some(x => x.id === id)) pick.delete(id);
+  nav.innerHTML += pick ? `<div class="act"><b>Выбрано: ${pick.size}</b><button class="btn" data-fa="pkall">${pick.size === can.length ? 'Снять все' : 'Выбрать все'}</button><button class="btn" data-fa="pkx">Отмена</button></div>`
+    : `<div class="act"><button class="btn${dirs.length || dwgs.length ? '' : ' pri'}" data-fa="mk">Новая папка</button>${can.length ? '<button class="btn" data-fa="pk">Выбрать</button>' : ''}</div>`;
+  // while choosing, a row is a checkbox
+  const pickRow = (it, ico, sub, no) => `<li class="fr${pick.has(it.id) ? ' on' : ''}"><button role="checkbox" aria-checked="${pick.has(it.id)}" data-pk="${it.id}"${no ? ' disabled' : ''}>${ICO.ck}${ico}<span>${esc(it.name)}<small>${esc(no || sub)}</small></span></button></li>`;
   let h = S.ups.filter(j => j.dir === S.dir).map(j => `<li class="upl"><span>${esc(j.name)}<small>загружаю ${Math.round(j.pct * 100)}%</small></span></li>`).join('');
   h += dirs.map(d => {
     const nd = C.dirs.filter(x => x.parent === d.id).length, nf = C.objects.filter(x => x.parent === d.id).length;
     const sub = [nf ? nOf(nf, 'чертёж', 'чертежа', 'чертежей') : '', nd ? nOf(nd, 'папка', 'папки', 'папок') : ''].filter(Boolean).join(', ') || 'пустая';
+    if (pick) return pickRow(d, ICO.dir, sub, canMove(d) ? '' : 'в ней есть напарники, её не перенести');
     return `<li class="fr${S.more === d.id ? ' on' : ''}"><button data-dir="${d.id}">${ICO.dir}<span>${esc(d.name)}<small>${sub}${d.root === d.id ? ' · ' + esc(seesTxt(d.id)) : ''}</small></span></button><button class="more" data-more="${d.id}" aria-label="Что сделать с папкой «${esc(d.name)}»" aria-expanded="${S.more === d.id}">⋯</button></li>` + (S.more === d.id ? actsRow(d, true) : '');
   }).join('');
-  if (!S.dir && !dirs.length) h += '<li class="empty">Здесь будут общие папки. Создайте папку, например «Работа», и пригласите в неё напарника: он увидит все чертежи внутри и откроет любой.</li>';
+  if (!S.dir && !dirs.length) h += '<li class="empty">Здесь будут папки. Создайте папку, например «ЗИЛ», а внутри неё «1 этаж» и «2 этаж». В папку можно пригласить напарника: он увидит всё, что внутри.</li>';
   if (!S.dir && dwgs.length) h += '<li class="sec">Чертежи не в папке</li>';
   h += dwgs.map(o => {
     const open = S.doc && S.doc.cloud && S.doc.cloud.oid === o.id, n = open ? [MK.list.filter(m => m.t).length, MK.list.length] : [o.done, o.total];
     const bits = [n[1] ? `вынесено ${n[0]} из ${n[1]}` : ''];
     if (o.ver) bits.push(sizeTxt(o.ver.size), (o.ver.by ? o.ver.by + ', ' : '') + when(new Date(o.ver.at).toISOString()), onPhone.has(o.ver.id) ? 'есть на телефоне' : '');
     else bits.push('файл не загружен');
+    if (pick) return pickRow(o, ICO.dwg, bits.filter(Boolean).join(' · '));
     const tag = open ? (o.ver && o.ver.id !== S.doc.cloud.vid ? 'есть новее' : 'открыт') : '';
     return `<li class="fr${S.more === o.id ? ' on' : ''}"><button data-dwg="${o.id}">${ICO.dwg}<span>${esc(o.name)}<small>${esc(bits.filter(Boolean).join(' · '))}</small></span>${tag ? `<em${tag === 'открыт' ? '' : ' class="new"'}>${tag}</em>` : ''}</button><button class="more" data-more="${o.id}" aria-label="Что сделать с чертежом «${esc(o.name)}»" aria-expanded="${S.more === o.id}">⋯</button></li>` + (S.more === o.id ? actsRow(o, false) : '');
   }).join('');
   if (S.dir && !dirs.length && !dwgs.length && !S.ups.some(j => j.dir === S.dir)) h += '<li class="empty">Папка пустая. Загрузите сюда чертёж или создайте папку внутри.</li>';
   ul.innerHTML = h;
+  if (pick) { ft.innerHTML = `<div class="act"><button class="btn pri" data-fa="pkmv"${pick.size ? '' : ' disabled'}>Перенести${pick.size ? ` (${pick.size})` : ''}</button></div>`; return; }
   const b = [];
   if (cur) b.push('<button class="btn pri" data-fa="up">Загрузить чертёж</button>');
-  b.push(`<button class="btn${cur ? '' : ' pri'}" data-fa="mk">${cur ? 'Новая папка' : 'Новая общая папка'}</button>`);
   if (cur && canUpOpen()) b.push(`<button class="btn" data-fa="upopen">Загрузить открытый «${esc(fileBase())}»</button>`);
   const keep = $('flink') && S.invFor === (cur && cur.root) ? $('flink').innerHTML : '';
-  ft.innerHTML = `<div id="flink">${keep}</div><div class="act">${b.join('')}</div><p>${!cur && C.space ? `В облаке занято ${sizeTxt(C.space.used)} из ${sizeTxt(C.space.total)}. ` : ''}<button class="lnk" data-act="open">Открыть файл с телефона</button>, не загружая в облако.</p>`;
+  ft.innerHTML = `<div id="flink">${keep}</div>${b.length ? `<div class="act">${b.join('')}</div>` : ''}<p>${!cur && C.space ? `В облаке занято ${sizeTxt(C.space.used)} из ${sizeTxt(C.space.total)}. ` : ''}<button class="lnk" data-act="open">Открыть файл с телефона</button>, не загружая в облако.</p>`;
 }
 // the drawing open now came from the phone and is not in the cloud yet
 const canUpOpen = () => !!(S.doc && !S.doc.sample && S.doc.file && !S.doc.cloud && !(MK.o && MK.o.cloud && dwgOf(MK.oid) && dwgOf(MK.oid).ver));
 function actsRow(it, dir) {
-  if (S.moving === it.id) return movePicker(it, dir);
   const top = dir && it.root === it.id, b = ['<button class="btn" data-fa="ren" data-id="' + it.id + '">Переименовать</button>'];
-  if (!top) b.push(`<button class="btn" data-fa="mv" data-id="${it.id}">Перенести</button>`);
+  if (canMove(it)) b.push(`<button class="btn" data-fa="mv" data-id="${it.id}">Перенести</button>`);
   if (!dir && it.ver) b.push(`<button class="btn" data-fa="get" data-id="${it.id}">Скачать файл</button>`);
   if (!dir && it.ver && it.ver.nv > 1) b.push(`<button class="btn" data-fa="vers" data-id="${it.id}">Версии: ${it.ver.nv}</button>`);
   if (top && (C.people[it.id] || []).length > 1) b.push(`<button class="btn" data-fa="leave" data-id="${it.id}">Выйти из папки</button>`);
@@ -1534,13 +1555,21 @@ function actsRow(it, dir) {
   }
   return `<li class="acts"><div class="act">${b.join('')}</div>${more}</li>`;
 }
-// where it can go: any folder but itself, what is inside it and where it is now
-function movePicker(it, dir) {
-  const bad = new Set(dir ? [it.id] : []);
-  for (let grew = dir; grew;) { grew = false; for (const d of C.dirs) if (!bad.has(d.id) && bad.has(d.parent)) { bad.add(d.id); grew = true; } }
-  const opts = [], walk = (parent, k) => { for (const d of C.dirs.filter(x => x.parent === parent && (parent || x.root === x.id)).sort(byRu)) if (!bad.has(d.id)) { opts.push([d, k]); walk(d.id, k + 1); } };
-  walk('', 0);
-  return `<li class="acts"><p class="mvh">Куда перенести «${esc(it.name)}»</p><ul class="mvl">${opts.map(([d, k]) => `<li><button data-mvto="${d.id}" data-id="${it.id}" style="padding-left:${8 + 18 * k}px"${d.id === it.parent ? ' disabled' : ''}>${ICO.dir}<span>${esc(d.name)}</span>${d.id === it.parent ? '<em>сейчас здесь</em>' : ''}</button></li>`).join('') || '<li class="empty">Сначала создайте папку</li>'}</ul><div class="act"><button class="btn" data-fa="mvx" data-id="${it.id}">Отмена</button></div></li>`;
+// a top folder goes into another one only while nobody else is in it: they would lose what is inside
+const canMove = it => !dirOf(it.id) || it.root !== it.id || (it.owner === C.me.id && (C.people[it.id] || []).length < 2);
+const whatTxt = its => its.length === 1 ? `«${its[0].name}»` : its.every(x => dwgOf(x.id)) ? nOf(its.length, 'чертёж', 'чертежа', 'чертежей') : its.every(x => dirOf(x.id)) ? nOf(its.length, 'папку', 'папки', 'папок') : `выбранное (${its.length})`;
+// where to move: the same folders to walk through, without those being moved
+function fillMove() {
+  const M = S.moving, its = M.ids.map(itemOf).filter(Boolean);
+  if (!its.length) { S.moving = null; fillFiles(); return; }
+  if (M.dir && !dirOf(M.dir)) M.dir = '';
+  const path = pathOf(M.dir), cur = dirOf(M.dir), here = its.every(x => (x.parent || '') === M.dir);
+  $('fpath').innerHTML = `<div class="act mvh"><b>Куда перенести ${esc(whatTxt(its))}</b><button class="btn" data-fa="mvx">Отмена</button></div>` + (cur ? '<button data-mvdir="">Все папки</button>' : '<b>Все папки</b>')
+    + path.map((d, i) => '<span aria-hidden="true">›</span>' + (i === path.length - 1 ? `<b aria-current="page">${esc(d.name)}</b>` : `<button data-mvdir="${d.id}">${esc(d.name)}</button>`)).join('');
+  const dirs = C.dirs.filter(d => d.parent === M.dir && (M.dir || d.root === d.id) && !M.ids.includes(d.id)).sort(byRu);
+  $('fl').innerHTML = dirs.map(d => { const n = C.dirs.filter(x => x.parent === d.id).length; return `<li class="fr"><button data-mvdir="${d.id}">${ICO.dir}<span>${esc(d.name)}<small>${n ? nOf(n, 'папка', 'папки', 'папок') + ' внутри' : 'внутри папок нет'}</small></span><em aria-hidden="true">›</em></button></li>`; }).join('')
+    || `<li class="empty">${cur ? 'Внутри папок нет. Перенесите сюда или создайте новую.' : 'Папок пока нет, создайте первую.'}</li>`;
+  $('ff').innerHTML = `<div class="act"><button class="btn pri" data-fa="mvgo"${cur && !here && !M.busy ? '' : ' disabled'}>${M.busy ? 'Переношу…' : 'Перенести сюда'}</button><button class="btn" data-fa="mk">Новая папка</button></div>${!cur ? '<p>Выберите папку.</p>' : here ? '<p>Сейчас лежит здесь. Выберите другую папку.</p>' : ''}`;
 }
 async function reload() { try { await refreshMe(); } catch (e) { if (e.status === 401) forget(); } fillFiles(); header(); if (!menu.hidden) renderMenu(); }
 async function uploadOne(file, dir, into) {
@@ -1576,13 +1605,14 @@ async function uploadOpen() {
 }
 $('upfile').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) uploadMany(fs, S.dir); });
 async function newDir() {
-  const top = !S.dir, name = (prompt(top ? 'Название общей папки, например «Работа»' : 'Название папки', '') || '').trim();
+  const M = S.moving, up = dirOf(M ? M.dir : S.dir), top = !up, name = (prompt(top ? 'Название папки, например «ЗИЛ»' : `Новая папка в «${up.name}», например «1 этаж»`, '') || '').trim();
   if (!name) return;
   try {
-    const d = await createDir(name, S.dir);
+    const d = await createDir(name, top ? '' : up.id);
     C.dirs.push(d); if (top) C.people[d.id] = [{ id: C.me.id, name: C.me.name, color: C.me.color }];
-    S.dir = d.id; S.more = null; fillFiles();
-    if (top) toast('Папка создана. Пригласите в неё напарника: «Пригласить» вверху.', 6000);
+    if (M) M.dir = d.id; else S.dir = d.id;
+    S.more = null; fillFiles();
+    if (top && !M) toast('Папка создана. Внутри можно сделать ещё папки, а напарника позвать кнопкой «Пригласить».', 6000);
     reload();
   } catch (e) { toast(pkErr(e), 6000); }
 }
@@ -1609,18 +1639,32 @@ async function leaveDir(id) {
   if (!confirm(`Выйти из папки «${it.name}»? Её чертежи пропадут из вашего списка, пока вас не пригласят снова.`)) return;
   try { await leaveObject(id); S.more = null; S.dir = ''; await reload(); } catch (e) { toast(pkErr(e), 6000); }
 }
-async function moveTo(id, to) {
-  const it = itemOf(id), t = dirOf(to); if (!it || !t) return;
-  if (t.root !== it.root && !confirm(`Перенести «${it.name}» в «${t.name}»? Его будут видеть участники папки «${(dirOf(t.root) || t).name}»: ${seesTxt(t.root)}.`)) return;
-  try { await moveItem(id, to); S.moving = S.more = null; await reload(); header(); toast(`Перенесено в «${t.name}»`); }
-  catch (e) { toast(pkErr(e), 6000); }
+async function moveHere() {
+  const M = S.moving, t = dirOf(M.dir), its = M.ids.map(itemOf).filter(x => x && x.parent !== M.dir); if (!t || !its.length || M.busy) return;
+  // asked only when somebody starts or stops seeing it
+  const ids = root => (C.people[root] || []).map(p => p.id).sort().join();
+  if (its.some(x => x.root !== t.root && ids(x.root) !== ids(t.root)) && !confirm(`Перенести ${whatTxt(its)} в «${t.name}»? Видеть это будут: ${seesTxt(t.root)}.`)) return;
+  M.busy = true; fillFiles();
+  const bad = [];
+  for (const it of its) {
+    try { await moveItem(it.id, t.id); }
+    catch (e) { bad.push(`«${it.name}»: ${pkErr(e)}`); if (e.offline) break; }
+  }
+  if (S.moving === M) S.moving = S.more = S.pick = null;
+  await reload(); header();
+  const left = its.filter(x => { const n = itemOf(x.id); return n && n.parent !== t.id; }).length;
+  toast(bad.length ? `Не перенеслось (${Math.max(left, bad.length)} из ${its.length}). ${bad.slice(0, 3).join('; ')}` : `Перенесено в «${t.name}»`, bad.length ? 8000 : 3500);
 }
 function fileAct(a, id) {
   if (a === 'up') $('upfile').click();
   else if (a === 'mk') newDir();
   else if (a === 'upopen') uploadOpen();
   else if (a === 'ren') renameItem(id);
-  else if (a === 'mv') { S.moving = id; S.vers = null; fillFiles(); }
+  else if (a === 'pk') { S.pick = new Set(); S.more = S.vers = null; fillFiles(); }
+  else if (a === 'pkx') { S.pick = null; fillFiles(); }
+  else if (a === 'pkall') { const b = [...panel.querySelectorAll('[data-pk]:not(:disabled)')].map(x => x.dataset.pk); S.pick = new Set(S.pick.size === b.length ? [] : b); fillFiles(); }
+  else if (a === 'mv' || a === 'pkmv') { S.moving = { ids: id ? [id] : [...S.pick], dir: S.dir }; S.vers = null; fillFiles(); $('fl').scrollTop = 0; }
+  else if (a === 'mvgo') moveHere();
   else if (a === 'mvx') { S.moving = null; fillFiles(); }
   else if (a === 'get') getFile(id);
   else if (a === 'vers') {
@@ -1635,7 +1679,7 @@ function fileAct(a, id) {
 // ---------- panels ----------
 function openPanel(kind) {
   if (S.panel === kind) { closePanel(); return; }
-  S.panel = kind; panel.hidden = false;
+  S.panel = kind; panel.hidden = false; panel.classList.toggle('tall', kind === 'files');
   if (kind === 'layers') {
     panel.innerHTML = `<div class="ph"><h2>Слои</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>
       <div class="pr"><input id="lf" type="search" placeholder="Фильтр по имени" aria-label="Фильтр слоёв"><button class="btn" data-act="all">Все</button><button class="btn" data-act="none">Скрыть все</button></div>
@@ -1655,7 +1699,7 @@ function openPanel(kind) {
     fillMarks();
   } else if (kind === 'files') {
     panel.innerHTML = `<div class="ph"><h2>Чертежи в облаке</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div><nav class="crumbs" id="fpath" aria-label="Папки"></nav><ul class="list" id="fl"></ul><div class="pf" id="ff"></div>`;
-    S.more = S.moving = S.vers = null; S.invFor = '';
+    S.more = S.moving = S.vers = S.pick = null; S.invFor = '';
     // the folder of the drawing being worked on
     const w = S.doc && S.doc.cloud && dwgOf(S.doc.cloud.oid);
     if (w && dirOf(w.parent)) S.dir = w.parent;
@@ -1860,13 +1904,14 @@ function fillSearch() {
   $('res').innerHTML = hits.length ? hits.slice(0, 80).map(([, , i]) => { const t = d.texts[i]; return `<li><button data-t="${i}"><span>${esc(t.s.replace(/\n/g, ' '))}</span><em>${esc(d.layers[t.l].name)}</em></button></li>`; }).join('') + (hits.length > 80 ? `<li class="empty">и ещё ${num(hits.length - 80)}</li>` : '') : '<li class="empty">Ничего не найдено</li>';
 }
 panel.addEventListener('click', e => {
-  const b = e.target.closest('[data-act],[data-t],[data-mk],[data-mkf],[data-col],[data-oid],[data-dir],[data-dwg],[data-more],[data-fa],[data-mvto],[data-ver]'); if (!b) return;
+  const b = e.target.closest('[data-act],[data-t],[data-mk],[data-mkf],[data-col],[data-oid],[data-dir],[data-dwg],[data-more],[data-fa],[data-mvdir],[data-pk],[data-ver]'); if (!b) return;
   const d = S.doc, a = b.dataset.act;
   if (a === 'close') closePanel();
-  else if (b.dataset.dir != null) { S.dir = b.dataset.dir; S.more = S.moving = S.vers = null; fillFiles(); $('fl').scrollTop = 0; }
+  else if (b.dataset.dir != null) { S.dir = b.dataset.dir; S.more = S.moving = S.vers = S.pick = null; fillFiles(); $('fl').scrollTop = 0; }
   else if (b.dataset.dwg) openCloud(b.dataset.dwg);
   else if (b.dataset.more) { S.more = S.more === b.dataset.more ? null : b.dataset.more; S.moving = S.vers = null; fillFiles(); }
-  else if (b.dataset.mvto) moveTo(b.dataset.id, b.dataset.mvto);
+  else if (b.dataset.mvdir != null) { S.moving.dir = b.dataset.mvdir; fillFiles(); $('fl').scrollTop = 0; }
+  else if (b.dataset.pk) { const id = b.dataset.pk; S.pick.has(id) ? S.pick.delete(id) : S.pick.add(id); fillFiles(); }
   else if (b.dataset.ver) {
     const v = S.vers && S.vers.list && S.vers.list.find(x => x.id === b.dataset.ver), o = dwgOf(b.dataset.id);
     if (v) { if (o && o.ver) newerShown = o.ver.id; openCloud(b.dataset.id, v); }
