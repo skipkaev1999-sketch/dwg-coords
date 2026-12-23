@@ -85,6 +85,12 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #loupe{position:absolute;left:0;top:0;box-sizing:content-box;width:150px;height:150px;border-radius:50%;border:3px solid var(--acc);background:var(--paper);box-shadow:0 8px 22px #00000059;pointer-events:none;z-index:2}
 #loupe[hidden]{display:none}
 .lay{display:inline-flex;align-items:center;gap:6px;color:var(--mut);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.sys{min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--rule);background:var(--soft);font-size:14px;font-weight:600;color:var(--mut);margin-left:auto;flex:none}
+.sys.on{border-color:var(--acc);color:var(--acc-ink)}
+.sys+.seg{margin-left:0}
+.ch.hs .lay{flex:1 1 0;min-width:0}
+.alt{margin:6px 0 0;color:var(--mut);font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.alt button{min-height:36px;padding:0 10px;border-radius:8px;border:1px dashed var(--mut);background:transparent;font-size:15px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .sw{width:10px;height:10px;border-radius:2px;flex:none;border:1px solid #0000002a}
 .vals{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:2px 18px}
 .v{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:8px}
@@ -239,7 +245,7 @@ const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), card = $('car
 const FONT = '"IBM Plex Sans Condensed","Arial Narrow",sans-serif';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const S = { doc: null, s: 1, tx: 0, ty: 0, mode: 'id', axes: 'cad', sel: null, ma: null, mb: null, act: 1, tip: null, drag: null, cand: null, peek: -1e9, ver: 0, cardDirty: false, hi: null, gest: false, anim: 0, panel: null, wasm: null, busy: null, err: null };
+const S = { doc: null, s: 1, tx: 0, ty: 0, mode: 'id', axes: 'cad', sel: null, ma: null, mb: null, act: 1, tip: null, drag: null, cand: null, peek: -1e9, ver: 0, cardDirty: false, hi: null, gest: false, anim: 0, panel: null, wasm: null, busy: null, err: null, ucsOn: false, ucsAsk: false };
 try { S.axes = localStorage.getItem('dwgc.axes') === 'geo' ? 'geo' : 'cad'; } catch (e) { }
 let W = 0, H = 0, dpr = 1, rq = 0;
 
@@ -287,8 +293,26 @@ const num = n => n.toLocaleString('ru-RU');
 const VER = { AC1015: 'DWG 2000', AC1018: 'DWG 2004', AC1021: 'DWG 2007', AC1024: 'DWG 2010', AC1027: 'DWG 2013', AC1032: 'DWG 2018' };
 const KIND_NAME = ['Место касания', 'Точка', 'Конечная точка', 'Вставка блока', 'Центр', 'Середина', 'Квадрант', 'Пересечение', 'Нормаль', 'На линии'];
 const dms = a => { a = ((a % 360) + 360) % 360; let d = Math.floor(a), mf = (a - d) * 60, m = Math.floor(mf), s = Math.round((mf - m) * 60); if (s === 60) { s = 0; m++; } if (m === 60) { m = 0; d = (d + 1) % 360; } return `${d}°${String(m).padStart(2, '0')}′${String(s).padStart(2, '0')}″`; };
-const axes = p => S.axes === 'geo' ? [p.y, p.x] : [p.x, p.y];
+// Coordinates are shown in the world system, or in the UCS the drawing was saved in, as ID in AutoCAD shows them.
+// Points are always kept in the world system: only what is shown and written to tables changes.
+const UCS = () => S.ucsOn && S.doc && S.doc.ucs || null;
+// a world point in the system shown, [x, y, z]; z stays NaN for a point without a height
+function inSys(p, u = UCS()) {
+  if (!u) return [p.x, p.y, p.z];
+  const hz = Number.isFinite(p.z), dx = p.x - u.o[0], dy = p.y - u.o[1], dz = (hz ? p.z : 0) - u.o[2], dot = a => dx * a[0] + dy * a[1] + dz * a[2];
+  return [dot(u.x), dot(u.y), hz ? dot(u.z) : NaN];
+}
+// a point given in the system shown, back in the world one
+function fromSys(x, y, z, u = UCS()) {
+  if (!u) return { x, y, z };
+  const hz = Number.isFinite(z), c = hz ? z : 0, at = i => u.o[i] + x * u.x[i] + y * u.y[i] + c * u.z[i];
+  return { x: at(0), y: at(1), z: hz ? at(2) : NaN };
+}
+const axes = p => { const [x, y] = inSys(p); return S.axes === 'geo' ? [y, x] : [x, y]; };
+const zIn = p => inSys(p)[2];
 const axLab = () => S.axes === 'geo' ? [['X', 'север'], ['Y', 'восток']] : [['X', ''], ['Y', '']];
+// which system the numbers are in, said only for a drawing that has a UCS of its own
+const sysTag = () => S.doc && S.doc.ucs ? (S.ucsOn ? 'ПСК' : 'МСК') : '';
 
 // ---------- view ----------
 const req = () => { if (!rq) rq = requestAnimationFrame(render); };
@@ -435,7 +459,7 @@ function overlay() {
       const [x1, y1] = scr(S.ma), [x2, y2] = scr(S.mb);
       ctx.lineWidth = 2; ctx.strokeStyle = T.acc; ctx.setLineDash([8, 5]);
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
-      pill(f3(Math.hypot(S.mb.x - S.ma.x, S.mb.y - S.ma.y)), (x1 + x2) / 2 + 8, (y1 + y2) / 2);
+      pill(f3(measureNums().dist), (x1 + x2) / 2 + 8, (y1 + y2) / 2);
     }
     if (S.ma) k = Math.min(k, mark(S.ma, '1'));
     if (S.mb) k = Math.min(k, mark(S.mb, '2'));
@@ -600,10 +624,13 @@ function pick(x, y, R = 26) {
   if (!os.on) return raw;
   const on = d.layers.map(l => l.on), wr = R / s;
   let best = null, bs = Infinity, near = null, nd = Infinity;
+  const all = [];
   const take = (px, py, pz, k, l, r = -1) => {
     const dd = Math.hypot(px - wx, py - wy) * s;
     if (!(dd <= R)) return;
     if (k === KIND.NEAR) { if (dd < nd) { nd = dd; near = { x: px, y: py, z: pz, k, l, r }; } return; }
+    // points of the drawing itself, not the ones made up from two lines
+    if (k !== KIND.INT && k !== KIND.PERP) all.push({ x: px, y: py, z: pz, k, l, r });
     const sc = dd - BONUS[k];
     if (sc < bs) { bs = sc; best = { x: px, y: py, z: pz, k, l, r }; }
   };
@@ -662,7 +689,25 @@ function pick(x, y, R = 26) {
     const dd = Math.hypot(m.x - wx, m.y - wy) * s, sc = dd - (m.k > 0 && m.k !== KIND.NEAR ? BONUS[m.k] : 4);
     if (dd <= R && sc < bs) { bs = sc; best = { x: m.x, y: m.y, z: m.z, k: m.k, l: layerIdx(m.ln), r: -1 }; }
   }
-  return best || near || raw;
+  return best ? sameSpot(best, all) : near || raw;
+}
+// Points that stand where the chosen one is in plan, but at another height: a survey point shot twice, the top and
+// the bottom of a wall. The card names them quietly and a tap takes one of them; a mark keeps the height chosen.
+const SAME_XY = 1e-3;
+function sameSpot(p, all) {
+  const z3 = v => fixed(Number.isFinite(v) ? v : 0, 3), seen = new Set([z3(p.z)]);
+  let alt = [];
+  for (const c of all) {
+    if (Math.abs(c.x - p.x) > SAME_XY || Math.abs(c.y - p.y) > SAME_XY || !zOk(c)) continue;
+    const k = z3(c.z);
+    if (!seen.has(k)) { seen.add(k); alt.push(c); }
+  }
+  if (!alt.length) return p;
+  // the height a mark was set at comes first again
+  const m = findMark(p), i = m && Number.isFinite(m.z) && z3(m.z) !== z3(p.z) ? alt.findIndex(c => z3(c.z) === z3(m.z)) : -1;
+  if (i >= 0) { const c = alt[i]; if (zOk(p)) alt[i] = p; else alt.splice(i, 1); p = c; }
+  p.alt = alt.sort((a, b) => (Number.isFinite(b.z) ? b.z : 0) - (Number.isFinite(a.z) ? a.z : 0));
+  return p;
 }
 // intersection points of two snap items (segments and arcs): [x, y, z, layer]
 function crossings(G, i, j, nS) {
@@ -716,11 +761,28 @@ function onTap(x, y) {
 }
 
 // ---------- readout card ----------
-function vals(p) {
+function vals(p, slot) {
   const [a, b] = axes(p), [la, lb] = axLab(), approx = p.k === 0 ? '≈ ' : '';
   let h = `<div class="vals"><div class="v"><span>${la[0]}<small>${la[1]}</small></span><b>${approx}${f3(a)}</b></div><div class="v"><span>${lb[0]}<small>${lb[1]}</small></span><b>${approx}${f3(b)}</b></div>`;
-  if (Number.isFinite(p.z) && (p.k === KIND.POINT || p.z !== 0)) h += `<div class="v"><span>Z<small>${S.axes === 'geo' ? 'высота' : ''}</small></span><b>${f3(p.z)}</b></div>`;
-  return h + '</div>';
+  if (zOk(p)) h += `<div class="v"><span>Z<small>${S.axes === 'geo' ? 'высота' : ''}</small></span><b>${f3(zIn(p))}</b></div>`;
+  return h + '</div>' + altLine(p, slot);
+}
+// the other heights at this spot in plan, one tap away
+function altLine(p, slot, lead = '') {
+  const A = p && p.alt; if (!A || !A.length) return '';
+  const all = A.length <= 4 || p.altAll, show = all ? A : A.slice(0, 3);
+  const head = lead ? `${lead}${zOk(p) ? ` на Z ${f3(zIn(p))}` : ''}, здесь же ещё:` : A.length === 1 ? 'Здесь же ещё точка:' : `Здесь же ещё ${A.length} ${plural(A.length, 'точка', 'точки', 'точек')}:`;
+  return `<p class="alt">${head} ${show.map((a, i) => `<button data-act="alt" data-slot="${slot}" data-i="${i}" title="${esc(KIND_NAME[a.k] + (a.l >= 0 ? ', слой ' + S.doc.layers[a.l].name : ''))}">Z ${f3(zIn(a))}</button>`).join(' ')}${all ? '' : ` <button data-act="altall" data-slot="${slot}">все ${A.length}</button>`}</p>`;
+}
+const slotPoint = slot => slot === 'ma' ? S.ma : slot === 'mb' ? S.mb : S.sel;
+// take another point of the same spot: the one shown goes back to the list
+function useAlt(slot, i) {
+  const p = slotPoint(slot), a = p && p.alt && p.alt[i]; if (!a) return;
+  const was = { x: p.x, y: p.y, z: p.z, k: p.k, l: p.l, r: p.r };
+  Object.assign(p, { x: a.x, y: a.y, z: a.z, k: a.k, l: a.l, r: a.r });
+  p.alt[i] = was; if (!zOk(was)) p.alt.splice(i, 1);
+  p.alt.sort((u, v) => (Number.isFinite(v.z) ? v.z : 0) - (Number.isFinite(u.z) ? u.z : 0));
+  showCard(); req();
 }
 function layerTag(p) {
   if (p.l < 0) return p.k ? '' : '<span class="lay">без привязки, точность зависит от масштаба</span>';
@@ -728,9 +790,8 @@ function layerTag(p) {
   return `<span class="lay"><i class="sw" style="background:${col(L.rgb)}"></i>${esc(L.name)}</span>`;
 }
 function measureNums() {
-  const a = S.ma, b = S.mb, dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy);
-  const zOk = p => Number.isFinite(p.z) && (p.k === KIND.POINT || p.z !== 0), hasZ = zOk(a) && zOk(b);
-  const dz = hasZ ? b.z - a.z : NaN;
+  const a = S.ma, b = S.mb, A = inSys(a), B = inSys(b), dx = B[0] - A[0], dy = B[1] - A[1], dist = Math.hypot(dx, dy);
+  const hasZ = zOk(a) && zOk(b), dz = hasZ ? B[2] - A[2] : NaN;
   return { dx, dy, dist, dz, dir: Math.atan2(dx, dy) * 180 / Math.PI, slope: hasZ && dist > 0 ? dz / dist * 1000 : NaN, slant: hasZ ? Math.hypot(dist, dz) : NaN };
 }
 function showCard() {
@@ -739,14 +800,15 @@ function showCard() {
   if (S.busy) h = `<p class="hint">Открываю <b>${esc(S.busy)}</b>…</p>`;
   else if (S.err) h = `<p class="err">${esc(S.err)}</p><div class="act"><button class="btn" data-act="open">Выбрать другой файл</button></div>`;
   else if (!d) h = '<p class="hint">Загружаю…</p>';
+  else if (S.ucsAsk && d.ucs) h = ucsCard();
   else if (S.mode === 'measure') {
     const seg = `<div class="seg" role="group" aria-label="Какую точку двигать"><button data-act="slot1" aria-pressed="${S.act === 1}">Точка 1</button><button data-act="slot2" aria-pressed="${S.act === 2}">Точка 2</button></div>`;
-    if (!S.ma) h = `<div class="ch"><b>Линейка</b>${seg}</div><p class="hint">Коснитесь первой точки и уточните её, потянув оранжевый кружок.</p>`;
-    else if (!S.mb) h = `<div class="ch"><b>Линейка</b>${seg}</div><p class="near">Точка 1: <b>${KIND_NAME[S.ma.k].toLowerCase()}</b>${S.ma.l >= 0 ? ', слой ' + esc(d.layers[S.ma.l].name) : ''}</p>${vals(S.ma)}<p class="near">${S.act === 1 ? 'Уточните первую точку кружком или выберите «Точка 2».' : 'Теперь вторая точка: коснитесь её или тяните кружок.'}</p>`;
+    if (!S.ma) h = `<div class="ch"><b>Линейка</b>${sysChip()}${seg}</div><p class="hint">Коснитесь первой точки и уточните её, потянув оранжевый кружок.</p>`;
+    else if (!S.mb) h = `<div class="ch"><b>Линейка</b>${sysChip()}${seg}</div><p class="near">Точка 1: <b>${KIND_NAME[S.ma.k].toLowerCase()}</b>${S.ma.l >= 0 ? ', слой ' + esc(d.layers[S.ma.l].name) : ''}</p>${vals(S.ma, 'ma')}<p class="near">${S.act === 1 ? 'Уточните первую точку кружком или выберите «Точка 2».' : 'Теперь вторая точка: коснитесь её или тяните кружок.'}</p>`;
     else {
       const m = measureNums(), [ex, ey] = S.axes === 'geo' ? [m.dy, m.dx] : [m.dx, m.dy], [la, lb] = axLab();
       const kn = p => KIND_NAME[p.k].toLowerCase();
-      h = `<div class="ch"><b>Линейка</b>${seg}</div><p class="near">1: <b>${kn(S.ma)}</b> · 2: <b>${kn(S.mb)}</b></p><div class="big"><b>${f3(m.dist)}</b><span>горизонтальное расстояние</span></div><div class="sub">
+      h = `<div class="ch"><b>Линейка</b>${sysChip()}${seg}</div><p class="near">1: <b>${kn(S.ma)}</b> · 2: <b>${kn(S.mb)}</b></p>${altLine(S.ma, 'ma', 'Точка 1')}${altLine(S.mb, 'mb', 'Точка 2')}<div class="big"><b>${f3(m.dist)}</b><span>горизонтальное расстояние</span></div><div class="sub">
         <div><i>Δ${la[0]}</i><em>${f3(ex)}</em></div><div><i>Δ${lb[0]}</i><em>${f3(ey)}</em></div>
         <div><i>Дир. угол</i><em>${dms(m.dir)}</em></div>
         ${Number.isFinite(m.dz) ? `<div><i>ΔH</i><em>${f3(m.dz)}</em></div><div><i>Уклон</i><em>${m.slope.toFixed(1)}‰</em></div><div><i>Наклонное</i><em>${f3(m.slant)}</em></div>` : ''}
@@ -770,15 +832,51 @@ function showCard() {
     const mb = !m ? done + '<button class="btn" data-act="mktodo">К выносу</button>'
       : !m.t ? done + '<button class="btn" data-act="mkdel">Убрать</button>'
       : '<button class="btn" data-act="mknote">Заметка</button><button class="btn" data-act="mkundo">Отменить вынос</button>';
-    h = `<div class="ch"><b>${KIND_NAME[p.k]}</b>${layerTag(p)}</div>${vals(p)}${extra}${st}<div class="act">${mb}<button class="btn" data-act="copy">Копировать</button></div>`;
+    h = `<div class="ch${d.ucs ? ' hs' : ''}"><b>${KIND_NAME[p.k]}</b>${layerTag(p)}${sysChip()}</div>${vals(p, 'sel')}${extra}${st}<div class="act">${mb}<button class="btn" data-act="copy">Копировать</button></div>`;
   } else h = `<p class="hint"><b>Коснитесь чертежа рядом с точкой</b>, затем тяните оранжевый кружок: стрелка подведёт прицел точно, а лупа покажет место крупно.</p><p class="fine">DWG читает LibreDWG (libredwg-web 0.9.7, GPL-3.0) прямо на устройстве.</p>`;
   card.innerHTML = h;
 }
+// ---------- the UCS of the drawing ----------
+// a drawing saved in a UCS of its own asks once which coordinates to show; the answer is kept for that drawing
+// and can be changed at any time from the chip in the card or from the menu
+const ucsKey = () => (S.doc.sample ? '*sample' : S.doc.name) + '|' + S.doc.ucs.sig;
+function ucsInit() {
+  S.ucsOn = false; S.ucsAsk = false;
+  if (!S.doc || !S.doc.ucs) return;
+  const v = (LS.get('dwgc.ucs', {}) || {})[ucsKey()];
+  if (v === 'u' || v === 'w') S.ucsOn = v === 'u'; else S.ucsAsk = true;
+}
+function setUcs(on) {
+  S.ucsOn = !!on; S.ucsAsk = false;
+  const map = LS.get('dwgc.ucs', {}) || {}, k = ucsKey();
+  delete map[k]; map[k] = on ? 'u' : 'w';
+  const ks = Object.keys(map); for (const x of ks.slice(0, Math.max(0, ks.length - 300))) delete map[x];
+  LS.set('dwgc.ucs', map);
+  toast(on ? 'Координаты в ПСК чертежа, как в AutoCAD' : 'Координаты в мировой системе (МСК)', 2500);
+  if (S.panel === 'stake') fillMarks();
+  if (!menu.hidden) renderMenu();
+  showCard(); req();
+}
+const sysChip = () => S.doc && S.doc.ucs ? `<button class="sys${S.ucsOn ? ' on' : ''}" data-act="ucs" aria-label="Координаты ${S.ucsOn ? 'в ПСК чертежа' : 'в мировой системе'}, сменить">${S.ucsOn ? 'ПСК' : 'МСК'}</button>` : '';
+function ucsText(u) {
+  const [la, lb] = axLab(), [a, b] = S.axes === 'geo' ? [u.o[1], u.o[0]] : [u.o[0], u.o[1]];
+  const org = u.o.every(v => Math.abs(v) <= 1e-9) ? 'Начало совпадает с мировым' : `Начало ${la[0]} ${f3(a)}, ${lb[0]} ${f3(b)}${Math.abs(u.o[2]) > 1e-9 ? `, Z ${f3(u.o[2])}` : ''}`;
+  const deg = u.rot * 180 / Math.PI, rot = Math.abs(deg) < 1e-9 ? 'оси не повёрнуты' : `оси повёрнуты на ${dms(Math.abs(deg))} ${deg > 0 ? 'против часовой стрелки' : 'по часовой стрелке'}`;
+  return `${org}, ${rot}${u.tilt > 1e-9 ? `, плоскость XY наклонена на ${dms(u.tilt * 180 / Math.PI)}` : ''}.`;
+}
+function ucsCard() {
+  const u = S.doc.ucs, again = (LS.get('dwgc.ucs', {}) || {})[ucsKey()];
+  return `<div class="ch"><b>В чертеже включена ПСК</b></div><p class="near">${ucsText(u)} В этой ПСК координаты показывают ID и «Свойства» в AutoCAD.</p>
+    <p class="near"><b>Какие координаты показывать?</b></p>
+    <div class="act"><button class="btn${again === 'u' ? ' ok' : ''}" data-act="ucsU">ПСК чертежа, как в AutoCAD</button><button class="btn${again === 'w' ? ' ok' : ''}" data-act="ucsW">Мировые (МСК)</button></div>
+    <p class="fine">Отметки выноса хранятся в мировых координатах, смена системы их не меняет. Поменять выбор можно в любой момент: кнопкой ПСК или МСК в карточке точки или пунктом «Система координат» в меню.</p>`;
+}
 async function copy(btn) {
   let s = '';
-  const line = p => { const [a, b] = axes(p), [la, lb] = axLab(); return `${la[0]} ${f3(a)}  ${lb[0]} ${f3(b)}` + (Number.isFinite(p.z) && (p.k === KIND.POINT || p.z) ? `  Z ${f3(p.z)}` : ''); };
-  if (S.mode === 'measure' && S.ma && S.mb) { const m = measureNums(); s = `1: ${line(S.ma)}\n2: ${line(S.mb)}\nРасстояние ${f3(m.dist)}, дир. угол ${dms(m.dir)}` + (Number.isFinite(m.dz) ? `, ΔH ${f3(m.dz)}` : ''); }
-  else if (S.sel) s = line(S.sel);
+  const tag = sysTag() ? `  (${sysTag()})` : '';
+  const line = p => { const [a, b] = axes(p), [la, lb] = axLab(); return `${la[0]} ${f3(a)}  ${lb[0]} ${f3(b)}` + (zOk(p) ? `  Z ${f3(zIn(p))}` : ''); };
+  if (S.mode === 'measure' && S.ma && S.mb) { const m = measureNums(); s = `1: ${line(S.ma)}\n2: ${line(S.mb)}\nРасстояние ${f3(m.dist)}, дир. угол ${dms(m.dir)}` + (Number.isFinite(m.dz) ? `, ΔH ${f3(m.dz)}` : '') + tag; }
+  else if (S.sel) s = line(S.sel) + tag;
   try { await navigator.clipboard.writeText(s); btn.textContent = 'Скопировано'; btn.classList.add('ok'); }
   catch (e) { btn.textContent = 'Не удалось скопировать'; }
   setTimeout(() => { if (btn.isConnected) { btn.textContent = 'Копировать'; btn.classList.remove('ok'); } }, 1600);
@@ -795,6 +893,10 @@ card.addEventListener('click', e => {
   else if (a === 'mkdel') delMark(S.sel);
   else if (a === 'mkundo') undoMark(S.sel);
   else if (a === 'mknote') noteMark(S.sel);
+  else if (a === 'alt') useAlt(b.dataset.slot, +b.dataset.i);
+  else if (a === 'altall') { const p = slotPoint(b.dataset.slot); if (p) { p.altAll = true; showCard(); } }
+  else if (a === 'ucs') { S.ucsAsk = true; showCard(); }
+  else if (a === 'ucsU' || a === 'ucsW') setUcs(a === 'ucsU');
 });
 
 // ---------- stakeout marks: the DWG itself is never changed ----------
@@ -933,7 +1035,7 @@ function setMark(p, done) {
     const nl = p.k === KIND.POINT || p.k === KIND.INSERT || p.k === KIND.VERTEX ? nearLabels(p).filter(s => s.length <= 16 && !s.includes('\n') && !/^[-+]?\d+[.,]\d{2,}$/.test(s)) : [];
     m = { id: rid(), x: p.x, y: p.y, z: p.z, k: p.k, ln: p.l >= 0 ? S.doc.layers[p.l].name : '', n: nl[0] || '', t0: now, t: '', note: '', pb: C.me ? C.me.id : '' };
     MK.list.push(m);
-  }
+  } else if (p.alt && zOk(p) && m.z !== p.z) { m.z = p.z; m.k = p.k; m.ln = p.l >= 0 ? S.doc.layers[p.l].name : ''; }
   if (done) { m.t = now; m.by = C.me ? C.me.id : ''; }
   touch(m); saveMarks();
 }
@@ -1084,12 +1186,14 @@ function labelH() {
 const fileBase = () => S.doc.sample ? 'Пример' : S.doc.name.replace(/\.(dwg|dxf)$/i, '');
 const ymd = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
 // staked first in the order they were staked, then what is left by name
+// a coordinate column of a table: «X (север, ПСК)»; the system is named when the drawing has a UCS of its own
+const colName = ([a, n]) => { const t = [n, sysTag()].filter(Boolean).join(', '); return t ? `${a} (${t})` : a; };
 const exportOrder = () => [...MK.list].sort((a, b) => (!a.t - !b.t) || (a.t ? a.t.localeCompare(b.t) : byName(a, b)));
 function marksCsv() {
   const [la, lb] = axLab(), c = v => Number.isFinite(v) ? fixed(v, 3).replace('.', ',') : '';
   const q = s => /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  const head = ['Имя', la[1] ? `${la[0]} (${la[1]})` : la[0], lb[1] ? `${lb[0]} (${lb[1]})` : lb[0], S.axes === 'geo' ? 'H' : 'Z', 'Статус', 'Вынесено', 'Кто вынес', 'Заметка'];
-  const P = people(), rows = exportOrder().map(m => { const [a, b] = axes(m), w = staker(m, P); return [m.n, c(a), c(b), zOk(m) ? c(m.z) : '', m.t ? 'вынесено' : 'к выносу', m.t ? dt(m.t) : '', w ? w.name : '', m.note]; });
+  const head = ['Имя', colName(la), colName(lb), colName([S.axes === 'geo' ? 'H' : 'Z', '']), 'Статус', 'Вынесено', 'Кто вынес', 'Заметка'];
+  const P = people(), rows = exportOrder().map(m => { const [a, b] = axes(m), w = staker(m, P); return [m.n, c(a), c(b), zOk(m) ? c(zIn(m)) : '', m.t ? 'вынесено' : 'к выносу', m.t ? dt(m.t) : '', w ? w.name : '', m.note]; });
   return '﻿' + [head, ...rows].map(r => r.map(v => q(String(v ?? ''))).join(';')).join('\r\n') + '\r\n';
 }
 // DXF R12 in code page 1251: AutoCAD opens it as is; anything outside the code page goes as \U+XXXX
@@ -1209,7 +1313,7 @@ function buildReport() {
     return out.map(l => fitText(c, l, w));
   };
   const [la, lb] = axLab();
-  const cols = [['№', 64], ['Имя', 170], [la[0] + (la[1] ? ` (${la[1]})` : ''), 215], [lb[0] + (lb[1] ? ` (${lb[1]})` : ''), 215], [S.axes === 'geo' ? 'H' : 'Z', 130], ['Статус', 150], ['Кто', 0], ['Вынесено', 260]];
+  const cols = [['№', 64], ['Имя', 170], [colName(la), 215], [colName(lb), 215], [colName([S.axes === 'geo' ? 'H' : 'Z', '']), 130], ['Статус', 150], ['Кто', 0], ['Вынесено', 260]];
   cols[6][1] = CW - cols.reduce((a, c) => a + c[1], 0);
   const P = people();
   // layout first, so every page knows how many there are
@@ -1219,7 +1323,7 @@ function buildReport() {
   const NW = cols.slice(1, 7).reduce((a, c) => a + c[1], 0) - 16;
   const rows = list.map((m, i) => {
     const [a, b] = axes(m), w = staker(m, P), note = m.note ? wrap(sc, 'Заметка: ' + m.note, NW, 2) : [], srv = m.t && m.ts ? 'сервер ' + (dt(m.t).slice(0, 10) === dt(new Date(m.ts).toISOString()).slice(0, 10) ? dt(new Date(m.ts).toISOString()).slice(11) : dt(new Date(m.ts).toISOString()).slice(0, 5) + ' ' + dt(new Date(m.ts).toISOString()).slice(11)) : '';
-    return { v: [String(i + 1), m.n || '—', f3(a), f3(b), zOk(m) ? f3(m.z) : '—', m.t ? 'вынесено' : 'к выносу', w && w.name ? w.name : '—', m.t ? dt(m.t) : '—'], col: m.t ? PAL[w ? w.c : 0][0] : PLAN, note, srv, h: 20 + LH * Math.max(1, 1 + Math.max(note.length, srv ? 1 : 0)) };
+    return { v: [String(i + 1), m.n || '—', f3(a), f3(b), zOk(m) ? f3(zIn(m)) : '—', m.t ? 'вынесено' : 'к выносу', w && w.name ? w.name : '—', m.t ? dt(m.t) : '—'], col: m.t ? PAL[w ? w.c : 0][0] : PLAN, note, srv, h: 20 + LH * Math.max(1, 1 + Math.max(note.length, srv ? 1 : 0)) };
   });
   const pages = [[]];
   let y = T1 + HH;
@@ -1287,13 +1391,13 @@ function buildReport() {
     if (pi === 0) {
       c.fillStyle = INK; c.font = F(600, 52); c.fillText('Вынос точек в натуру', M, M + 46);
       c.font = F(500, 32); c.fillText(fitText(c, d.sample ? 'Пример чертежа' : d.name, CW), M, M + 98);
-      c.font = F(400, 28); c.fillStyle = MUT; c.fillText(`Отчёт от ${dt(nowIso)} · вынесено ${nd} · к выносу ${list.length - nd}`, M, M + 142);
+      c.font = F(400, 28); c.fillStyle = MUT; c.fillText(`Отчёт от ${dt(nowIso)} · вынесено ${nd} · к выносу ${list.length - nd}` + (d.ucs ? (S.ucsOn ? ' · координаты в ПСК чертежа' : ' · координаты в мировой системе (МСК)') : ''), M, M + 142);
       map(c); legend(c, top + mh + 56);
     }
     head(c, pi === 0 ? T1 : M);
     for (const [r, y] of rs) row(c, r, y);
     c.font = F(400, 22); c.fillStyle = MUT;
-    c.fillText('Время выноса взято с часов телефона, время сервера показывает, когда отметка дошла до облака. Координаты в системе чертежа.', M, PH - M + 30);
+    c.fillText('Время выноса взято с часов телефона, время сервера показывает, когда отметка дошла до облака.' + (d.ucs ? '' : ' Координаты в системе чертежа.'), M, PH - M + 30);
     c.textAlign = 'right'; c.fillText(`стр. ${pi + 1} из ${pages.length}`, M + CW, PH - M + 30); c.textAlign = 'left';
     const b64 = atob(pc.toDataURL('image/jpeg', 0.9).split(',')[1]), jpg = new Uint8Array(b64.length);
     for (let i = 0; i < b64.length; i++) jpg[i] = b64.charCodeAt(i);
@@ -1374,31 +1478,53 @@ function importMarks(text) {
   // which column is north is decided by the header, otherwise by which way round the points fall on the drawing
   const bx = S.doc.box, ox = S.doc.origin[0], oy = S.doc.origin[1], mx = (bx[2] - bx[0]) * 0.5, my = (bx[3] - bx[1]) * 0.5;
   const inside = (x, y) => (x -= ox, y -= oy, x >= bx[0] - mx && x <= bx[2] + mx && y >= bx[1] - my && y <= bx[3] + my);
-  const cnt = (pts, geo) => pts.filter(p => geo ? inside(p.b, p.a) : inside(p.a, p.b)).length;
-  let got, order = '';
+  // a row in the world system: the columns may go north first, and the numbers may be in the drawing's UCS
+  const world = (p, geo, u) => fromSys(geo ? p.b : p.a, geo ? p.a : p.b, p.z, u ? S.doc.ucs : null);
+  const cnt = (pts, geo, u) => pts.filter(p => { const w = world(p, geo, u); return inside(w.x, w.y); }).length;
+  const sysAll = S.doc.ucs ? [S.ucsOn, !S.ucsOn] : [false];
+  const most = pts => Math.max(...[true, false].flatMap(g => sysAll.map(u => cnt(pts, g, u))));
+  let got, order = '', sysH = '';
   if (isHead) {
     const fd = re => h0.findIndex(v => re.test(v));
     const ci = { n: fd(/имя|номер|№|name|точк/), a: fd(/^x/), b: fd(/^y/), z: fd(/^(z|h)\b|^(z|h)$|высот|отметк/), st: fd(/статус|status/), t: fd(/^вынесен|дата|done|date/), note: fd(/замет|примеч|note|comment/) };
     if (ci.a < 0 || ci.b < 0) return 'Не нашёл столбцы X и Y. Нужна таблица со столбцами Имя; X; Y; Z, как её выгружает это приложение.';
     if (/север|north/.test(h0[ci.a])) order = 'geo'; else if (/восток|east/.test(h0[ci.a])) order = 'cad';
+    if (/пск|ucs/.test(h0[ci.a])) sysH = 'u'; else if (/мск|wcs/.test(h0[ci.a])) sysH = 'w';
     got = collect(ci, rows.slice(1));
   } else {
     // no header: «name; X; Y; Z» or «X; Y; Z», whichever puts more points on the drawing
     const none = { st: -1, t: -1, note: -1 };
     const A = collect({ ...none, n: 0, a: 1, b: 2, z: 3 }, rows), B = collect({ ...none, n: -1, a: 0, b: 1, z: 2 }, rows);
-    const sa = Math.max(cnt(A.pts, true), cnt(A.pts, false)), sb = Math.max(cnt(B.pts, true), cnt(B.pts, false));
+    const sa = most(A.pts), sb = most(B.pts);
     got = sa > sb || (sa === sb && !Number.isFinite(nv(h0[0]))) ? A : B;
   }
   const { pts, skip } = got;
   if (!pts.length) return 'В файле не нашлось строк с координатами.';
   ensureObj();
-  if (!order) { const g = cnt(pts, true), c = cnt(pts, false); order = g > c ? 'geo' : c > g ? 'cad' : S.axes; }
-  const geo = order === 'geo', nIn = cnt(pts, geo);
+  // what the header does not say goes by which reading puts more points on the drawing; a tie, by which puts more rows
+  // right on points of the drawing (a rotated UCS keeps the points inside it either way); then the current settings
+  const opts = [];
+  for (const g of order ? [order === 'geo'] : [S.axes === 'geo', S.axes !== 'geo'])
+    for (const u of !S.doc.ucs ? [false] : sysH ? [sysH === 'u'] : sysAll) opts.push({ g, u, n: cnt(pts, g, u) });
+  let pick = opts.filter(o => o.n === Math.max(...opts.map(q => q.n)));
+  if (pick.length > 1) {
+    const at = new Set(), key = (x, y) => Math.round(x * 1000) + ',' + Math.round(y * 1000), sn = S.doc.snaps, G = S.doc.geo;
+    for (let i = 0; i < sn.k.length; i++) at.add(key(sn.x[i], sn.y[i]));
+    if (G) for (let i = 0; i < G.sx1.length; i++) { at.add(key(G.sx1[i], G.sy1[i])); at.add(key(G.sx2[i], G.sy2[i])); }
+    const hits = (g, u) => pts.slice(0, 300).reduce((n, p) => {
+      const w = world(p, g, u), X = Math.round(w.x * 1000), Y = Math.round(w.y * 1000);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (at.has((X + i) + ',' + (Y + j))) return n + 1;
+      return n;
+    }, 0);
+    for (const o of pick) o.h = hits(o.g, o.u);
+    pick = pick.filter(o => o.h === Math.max(...pick.map(q => q.h)));
+  }
+  const { g: geo, u: inU, n: nIn } = pick[0];
   const parseT = s => { const m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/); if (m) { const d = new Date(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)); if (!isNaN(d)) return d.toISOString(); } const d = new Date(s); return s && !isNaN(d) ? d.toISOString() : ''; };
   const now = new Date().toISOString();
   let add = 0, upd = 0;
   for (const p of pts) {
-    const x = geo ? p.b : p.a, y = geo ? p.a : p.b, ex = exactAt(x, y);
+    const w = world(p, geo, inU), x = w.x, y = w.y, ex = exactAt(x, y);
     const t = p.done ? parseT(p.tt) || now : '';
     let m = findMark(ex || { x, y });
     if (m) {
@@ -1410,12 +1536,12 @@ function importMarks(text) {
       upd += ch;
       continue;
     }
-    m = ex ? { x: ex.x, y: ex.y, z: Number.isFinite(ex.z) ? ex.z : p.z, k: ex.k, ln: ex.l >= 0 ? S.doc.layers[ex.l].name : '' } : { x, y, z: p.z, k: KIND.POINT, ln: '' };
+    m = ex ? { x: ex.x, y: ex.y, z: Number.isFinite(ex.z) ? ex.z : w.z, k: ex.k, ln: ex.l >= 0 ? S.doc.layers[ex.l].name : '' } : { x, y, z: w.z, k: KIND.POINT, ln: '' };
     Object.assign(m, { id: rid(), by: t && C.me ? C.me.id : '', pb: C.me ? C.me.id : '', n: p.n, t0: now, u: now, t, note: p.done && t === now && p.tt ? (p.note ? p.note + '; ' : '') + 'время в файле: ' + p.tt : p.note });
     MK.list.push(m); MK.o.dirty[m.id] = now; add++;
   }
   saveMarks();
-  return `Добавлено ${add}, обновлено ${upd}` + (skip ? `, пропущено строк без координат ${skip}` : '') + '.' + (nIn < pts.length ? ` ${nIn ? 'Вне чертежа ' + (pts.length - nIn) + ' из ' + pts.length : 'Ни одна точка не попала на чертёж: проверьте, тот ли это файл'}.` : '');
+  return `Добавлено ${add}, обновлено ${upd}` + (skip ? `, пропущено строк без координат ${skip}` : '') + '.' + (S.doc.ucs ? ` Координаты прочитаны как ${inU ? 'ПСК чертежа' : 'мировые (МСК)'}.` : '') + (nIn < pts.length ? ` ${nIn ? 'Вне чертежа ' + (pts.length - nIn) + ' из ' + pts.length : 'Ни одна точка не попала на чертёж: проверьте, тот ли это файл'}.` : '');
 }
 $('mkfile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';
@@ -2183,8 +2309,8 @@ function drCard() {
   if (DR.tool === 'circle' && DR.pts.length) extra = `<div class="drs"><label>Радиус <input id="drR" inputmode="decimal"></label><button class="btn" data-act="drrad">Построить</button></div>`;
   const P = DR.pts, a = S.sel;
   let info = '';
-  if (a && P.length) { const b = P[P.length - 1], L = Math.hypot(a.x - b.x, a.y - b.y); info = `<p class="near">${DR.tool === 'circle' ? 'R' : 'Длина'} <b>${f3(L)}</b>${DR.tool !== 'circle' ? ` · угол <b>${dms(Math.atan2(a.x - b.x, a.y - b.y) * 180 / Math.PI)}</b>` : ''}</p>`; }
-  else if (a) info = `<p class="near">${a.k ? KIND_NAME[a.k] : 'Без привязки'}: ${axes(a).map(f3).join(' ; ')}</p>`;
+  if (a && P.length) { const [ax, ay] = inSys(a), [bx, by] = inSys(P[P.length - 1]), L = Math.hypot(ax - bx, ay - by); info = `<p class="near">${DR.tool === 'circle' ? 'R' : 'Длина'} <b>${f3(L)}</b>${DR.tool !== 'circle' ? ` · угол <b>${dms(Math.atan2(ax - bx, ay - by) * 180 / Math.PI)}</b>` : ''}</p>`; }
+  else if (a) info = `<p class="near">${a.k ? KIND_NAME[a.k] : 'Без привязки'}: ${axes(a).map(f3).join(' ; ')}${sysTag() ? ` (${sysTag()})` : ''}</p>`;
   const act = DR.tool === 'erase' ? `<button class="btn pri" data-act="drpt"${DR.hit < 0 ? ' disabled' : ''}>Стереть</button>` : `<button class="btn pri" data-act="drpt">Указать точку</button>`;
   const pl = DR.tool === 'pline' || DR.tool === 'line' ? `<button class="btn" data-act="drend"${P.length < (DR.tool === 'line' ? 1 : 2) ? ' disabled' : ''}>Готово</button>${DR.tool === 'pline' ? `<button class="btn" data-act="drclose"${P.length < 3 ? ' disabled' : ''}>Замкнуть</button>` : ''}` : '';
   const edit = `<div class="act"><button class="btn" data-act="drundo"${!P.length && !DR.hist.length ? ' disabled' : ''}>↶ Отменить</button><button class="btn" data-act="drredo"${DR.redo.length ? '' : ' disabled'}>↷ Вернуть</button>${DR.tool === 'erase' ? '<button class="btn" data-act="drerase">К рисованию</button>' : `<button class="btn" data-act="drerase"${DR.list.length ? '' : ' disabled'}>Удалить объект</button>`}</div>`;
@@ -2253,6 +2379,7 @@ const ICON = {
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
   magnet: '<path d="M6 3.5v8a6 6 0 0 0 12 0v-8h-4.2v8a1.8 1.8 0 0 1-3.6 0v-8z"/><path d="M6 7.6h4.2M13.8 7.6H18"/>',
   axes: '<path d="M6 19V4M6 19h14M6 4 3.5 7M6 4l2.5 3M20 19l-3-2.5M20 19l-3 2.5"/>',
+  ucs: '<path d="M5 19 19 12.5M5 19 11.5 5M19 12.5l-3.8-.4M19 12.5l-2.2 3.1M11.5 5l-2.7 2.7M11.5 5l.6 3.8"/>',
   folder: '<path d="M3 6.5h6l2 2h10V19H3z"/>',
   save: '<path d="M5 3.5h11.5L20 7v13.5H5z"/><path d="M8.5 3.5v5h7v-5M8.5 20.5v-6.5h8v6.5"/>',
   doc: '<path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5M9 12.5h7M9 16.5h7"/>',
@@ -2289,7 +2416,8 @@ const MENU = [
   ]],
   ['Настройки', [
     { id: 'snap', icon: 'magnet', label: 'Привязка', hint: () => S.os.on ? OSM.filter(m => S.os[m[0]]).map(m => m[2].toLowerCase()).join(', ') || 'ни один режим не выбран' : 'выключена', state: () => S.os.on ? '' : 'выкл', run: () => openPanel('snap') },
-    { id: 'axes', icon: 'axes', label: 'Порядок осей', hint: () => S.axes === 'geo' ? 'геодезический, X направлен на север' : 'как в AutoCAD', run: toggleAxes, stay: true }
+    { id: 'axes', icon: 'axes', label: 'Порядок осей', hint: () => S.axes === 'geo' ? 'геодезический, X направлен на север' : 'как в AutoCAD', run: toggleAxes, stay: true },
+    { id: 'ucs', icon: 'ucs', label: 'Система координат', hint: () => S.ucsOn ? 'ПСК чертежа, как ID в AutoCAD' : 'мировая (МСК), в чертеже есть своя ПСК', state: () => S.ucsOn ? 'ПСК' : 'МСК', when: () => !!(S.doc && S.doc.ucs), run: () => setUcs(!S.ucsOn), stay: true }
   ]],
   ['Файл', [
     { id: 'open', icon: 'folder', label: 'Открыть DWG или DXF', hint: () => S.doc && !S.doc.sample ? 'открыт ' + S.doc.name : 'файл читается здесь и никуда не отправляется', run: () => $('file').click() }
@@ -2450,7 +2578,7 @@ function setDoc(out, name, sample, cloud) {
   }
   S.doc = { ...out, name, sample, cloud: cloud || null, patPts: out.groups.reduce((n, g) => n + (g.kind === 3 ? g.d.length / 2 : 0), 0) };
   S.sel = S.ma = S.mb = S.hi = S.tip = S.cand = S.drag = null; S.err = null; S.act = 1; S.ver++;
-  loadMarks(); loadDraw(); if (S.mode === 'draw') drChip();
+  ucsInit(); loadMarks(); loadDraw(); if (S.mode === 'draw') drChip();
   header(); showCard(); fit();
 }
 

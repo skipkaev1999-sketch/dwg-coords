@@ -124,6 +124,24 @@ export const cleanMText = s => sym(uni(String(s ?? '')))
   .replace(/\n+$/g, '');
 const apAlign = ap => { ap = (ap >= 1 && ap <= 9) ? ap : 1; return [(ap - 1) % 3, 3 - Math.floor((ap - 1) / 3)]; };
 
+// The UCS the drawing was saved in, null when it is the world one. AutoCAD shows every coordinate in it (ID, LIST,
+// Properties). The header keeps it in every version; R12 has no UCS in its VPORT table, other versions keep it there too.
+export function savedUcs(db) {
+  const h = db.header || {}, vp = ((db.tables && db.tables.VPORT && db.tables.VPORT.entries) || []).find(v => /^\*active$/i.test(v.name || ''));
+  const v3 = p => p && [+p.x, +p.y, +(p.z || 0)].every(Number.isFinite) ? [+p.x, +p.y, +(p.z || 0)] : null;
+  const len = v => v ? Math.hypot(v[0], v[1], v[2]) : 0;
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = v => { const l = len(v); return [v[0] / l, v[1] / l, v[2] / l]; };
+  let o = v3(h.UCSORG), x = v3(h.UCSXDIR), y = v3(h.UCSYDIR);
+  if (!(len(x) > 1e-9 && len(y) > 1e-9) && vp) { o = v3(vp.ucsOrigin); x = v3(vp.ucsXAxis); y = v3(vp.ucsYAxis); }
+  if (!(len(x) > 1e-9 && len(y) > 1e-9) || len(cross(x, y)) < 1e-9 * len(x) * len(y)) return null;
+  o = o || [0, 0, 0]; x = unit(x);
+  const z = unit(cross(x, y)); y = cross(z, x);
+  const world = Math.max(...o.map(Math.abs)) <= 1e-9 && Math.abs(x[0] - 1) + Math.abs(x[1]) + Math.abs(x[2]) <= 1e-12 && Math.abs(y[0]) + Math.abs(y[1] - 1) + Math.abs(y[2]) <= 1e-12;
+  if (world) return null;
+  return { o, x, y, z, rot: Math.atan2(x[1], x[0]), tilt: Math.acos(Math.min(1, Math.max(-1, z[2]))), sig: [...o, ...x, ...y].map(v => +v.toPrecision(12)).join(',') };
+}
+
 export function flatten(db) {
   const layers = [], li = new Map();
   const addLayer = (name, l) => {
@@ -583,7 +601,7 @@ export function flatten(db) {
   return {
     layers, groups, texts, refs, origin: [ox, oy], box: [box[0] - ox, box[1] - oy, box[2] - ox, box[3] - oy],
     snaps: { x: Float64Array.from(SX), y: Float64Array.from(SY), z: Float64Array.from(SZ), k: Uint8Array.from(SK), l: Uint32Array.from(SL), r: Int32Array.from(SR), c: Int32Array.from(SC) },
-    geo, lwdisplay: !!(db.header && db.header.LWDISPLAY), pd: { mode: +(db.header && db.header.PDMODE) || 0, size: +(db.header && db.header.PDSIZE) || 0 },
+    geo, ucs: savedUcs(db), lwdisplay: !!(db.header && db.header.LWDISPLAY), pd: { mode: +(db.header && db.header.PDMODE) || 0, size: +(db.header && db.header.PDSIZE) || 0 },
     stats: { top: top.length, skipped, truncated, geoFull: geoBudget <= 0 }
   };
 }
