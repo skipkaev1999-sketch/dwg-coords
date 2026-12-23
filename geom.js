@@ -21,15 +21,39 @@ const norm = c => (c === 0xffffff || c === 0 || c == null) ? INK : c;
 const LWT = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 const lwOf = v => (v >= 0 && v < 24) ? LWT[v] : v === 29 ? -1 : v === 30 ? -2 : -3;
 
-const mul = (m, n) => [
-  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
-  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
-  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-const Tm = (x, y) => [1, 0, 0, 1, x || 0, y || 0];
-const Rm = a => [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0];
-const Sm = (x, y) => [x, 0, 0, y, 0, 0];
-const FLIP = [-1, 0, 0, 1, 0, 0];
-const ocs = (m, e) => (e && e.extrusionDirection && e.extrusionDirection.z < -0.5) ? mul(m, FLIP) : m;
+// Placement of a block or of an object's own plane in the world, as AutoCAD does it: a 3D affine map, row by row,
+// world = M · (x, y, z, 1). A block turned in 3D or an object drawn in a tilted plane lands where AutoCAD puts it, height included.
+const M3 = (m, n) => [
+  m[0] * n[0] + m[1] * n[4] + m[2] * n[8], m[0] * n[1] + m[1] * n[5] + m[2] * n[9], m[0] * n[2] + m[1] * n[6] + m[2] * n[10], m[0] * n[3] + m[1] * n[7] + m[2] * n[11] + m[3],
+  m[4] * n[0] + m[5] * n[4] + m[6] * n[8], m[4] * n[1] + m[5] * n[5] + m[6] * n[9], m[4] * n[2] + m[5] * n[6] + m[6] * n[10], m[4] * n[3] + m[5] * n[7] + m[6] * n[11] + m[7],
+  m[8] * n[0] + m[9] * n[4] + m[10] * n[8], m[8] * n[1] + m[9] * n[5] + m[10] * n[9], m[8] * n[2] + m[9] * n[6] + m[10] * n[10], m[8] * n[3] + m[9] * n[7] + m[10] * n[11] + m[11]];
+const I3 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+const T3 = (x, y, z) => [1, 0, 0, x || 0, 0, 1, 0, y || 0, 0, 0, 1, z || 0];
+const R3 = a => { const c = Math.cos(a), s = Math.sin(a); return [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0]; };
+const S3 = (x, y, z) => [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0];
+const W = (M, x, y, z) => [M[0] * x + M[1] * y + M[2] * z + M[3], M[4] * x + M[5] * y + M[6] * z + M[7], M[8] * x + M[9] * y + M[10] * z + M[11]];
+const Wp = (M, p) => W(M, p.x, p.y, p.z || 0);
+const ID2 = [1, 0, 0, 1, 0, 0];
+// the object's own coordinate system from its extrusion, by AutoCAD's arbitrary axis algorithm; null when it is the world's own
+const ocsOf = e => {
+  const d = e && e.extrusionDirection;
+  if (!d) return null;
+  let nx = +d.x || 0, ny = +d.y || 0, nz = d.z == null ? 1 : +d.z || 0;
+  const L = Math.hypot(nx, ny, nz);
+  if (!(L > 0)) return null;
+  nx /= L; ny /= L; nz /= L;
+  if (nx === 0 && ny === 0 && nz > 0) return null;
+  let ax, ay, az;
+  if (Math.abs(nx) < 1 / 64 && Math.abs(ny) < 1 / 64) { ax = nz; ay = 0; az = -nx; } else { ax = -ny; ay = nx; az = 0; }
+  const la = Math.hypot(ax, ay, az); ax /= la; ay /= la; az /= la;
+  let bx = ny * az - nz * ay, by = nz * ax - nx * az, bz = nx * ay - ny * ax;
+  const lb = Math.hypot(bx, by, bz); bx /= lb; by /= lb; bz /= lb;
+  return [ax, bx, nx, 0, ay, by, ny, 0, az, bz, nz, 0];
+};
+const withOcs = (M, e) => { const o = ocsOf(e); return o ? M3(M, o) : M; };
+// a plane z = h of the system M: the 2D map of (x, y) to world X, Y, and world Z = a·x + b·y + c on it
+const plane = (M, h) => ({ m: [M[0], M[4], M[1], M[5], M[2] * h + M[3], M[6] * h + M[7]], a: M[8], b: M[9], c: M[10] * h + M[11] });
+const pz = (P, x, y) => P.a * x + P.b * y + P.c;
 
 function arcPts(out, cx, cy, r, a0, a1, ccw) {
   let sw = a1 - a0;
@@ -56,21 +80,34 @@ function ellPts(out, cx, cy, mx, my, ratio, t0, t1, nz, ccw) {
   const n = Math.max(8, Math.min(144, Math.ceil(Math.abs(sw) / (Math.PI / 36))));
   for (let i = 0; i <= n; i++) { const t = t0 + sw * i / n, c = Math.cos(t), s = Math.sin(t); out.push(cx + mx * c + vx * s, cy + my * c + vy * s); }
 }
-function splinePts(cps, knots, p, w) {
+// the parameter that halves the length of a curve t0..t0+sw, given its speed |dP/dt|: Simpson's rule on fine panels, then Newton steps
+function halfLength(speed, t0, sw) {
+  const N = 1024, h = sw / N, cum = [0];
+  for (let i = 0; i < N; i++) { const a = t0 + i * h; cum.push(cum[i] + h / 6 * (speed(a) + 4 * speed(a + h / 2) + speed(a + h))); }
+  const half = cum[N] / 2;
+  let i = 0; while (i < N - 1 && cum[i + 1] < half) i++;
+  let t = t0 + i * h + h * (half - cum[i]) / ((cum[i + 1] - cum[i]) || 1);
+  const len = (a, b) => (b - a) / 6 * (speed(a) + 4 * speed((a + b) / 2) + speed(b));
+  for (let k = 0; k < 4; k++) { const s = speed(t); if (!(s > 0)) break; t -= (cum[i] + len(t0 + i * h, t) - half) / s; }
+  return t;
+}
+// points of a spline as x, y, z triples (z3) or x, y pairs
+function splinePts(cps, knots, p, w, z3) {
   const n = cps.length, out = [];
   if (n < 2) return out;
-  if (!(p >= 1) || !knots || knots.length !== n + p + 1 || !(knots[n] > knots[p])) { for (const c of cps) out.push(c.x, c.y); return out; }
+  if (!(p >= 1) || !knots || knots.length !== n + p + 1 || !(knots[n] > knots[p])) { for (const c of cps) z3 ? out.push(c.x, c.y, c.z || 0) : out.push(c.x, c.y); return out; }
   const lo = knots[p], hi = knots[n], N = Math.min(400, Math.max(16, n * 8));
   for (let i = 0; i <= N; i++) {
     const t = lo + (hi - lo) * i / N;
     let k = p; while (k < n - 1 && t >= knots[k + 1]) k++;
     const d = [];
-    for (let j = 0; j <= p; j++) { const c = cps[j + k - p], ww = (w && w[j + k - p]) || c.weight || 1; d.push([c.x * ww, c.y * ww, ww]); }
+    for (let j = 0; j <= p; j++) { const c = cps[j + k - p], ww = (w && w[j + k - p]) || c.weight || 1; d.push([c.x * ww, c.y * ww, (c.z || 0) * ww, ww]); }
     for (let r = 1; r <= p; r++) for (let j = p; j >= r; j--) {
       const ii = j + k - p, den = knots[ii + p - r + 1] - knots[ii], a = den ? (t - knots[ii]) / den : 0;
-      d[j] = [(1 - a) * d[j - 1][0] + a * d[j][0], (1 - a) * d[j - 1][1] + a * d[j][1], (1 - a) * d[j - 1][2] + a * d[j][2]];
+      d[j] = [(1 - a) * d[j - 1][0] + a * d[j][0], (1 - a) * d[j - 1][1] + a * d[j][1], (1 - a) * d[j - 1][2] + a * d[j][2], (1 - a) * d[j - 1][3] + a * d[j][3]];
     }
-    out.push(d[p][0] / d[p][2], d[p][1] / d[p][2]);
+    const q = d[p];
+    z3 ? out.push(q[0] / q[3], q[1] / q[3], q[2] / q[3]) : out.push(q[0] / q[3], q[1] / q[3]);
   }
   return out;
 }
@@ -133,14 +170,14 @@ export function flatten(db) {
       w: wf > 0 ? wf : 1, s, ha, va, l: layer, c: rgb, ls: ls || 1, q: noSearch ? 0 : 1
     });
   };
-  const textBase = (tb, m, layer, rgb, q) => {
+  const textBase = (tb, M, layer, rgb, q) => {
     const align = (tb.halign || tb.valign) && tb.halign !== 3 && tb.halign !== 5;
     const p = (align && tb.endPoint) ? tb.endPoint : tb.startPoint;
     if (!p) return;
     let ha = tb.halign || 0, va = tb.valign || 0;
     if (ha === 4) { ha = 1; va = 2; }
     if (ha > 2) ha = 0;
-    addText(ocs(m, tb), p.x, p.y, tb.textHeight, tb.rotation || 0, tb.xScale, cleanText(tb.text), ha, va, layer, rgb, 1, q);
+    addText(plane(withOcs(M, tb), p.z || tb.elevation || 0).m, p.x, p.y, tb.textHeight, tb.rotation || 0, tb.xScale, cleanText(tb.text), ha, va, layer, rgb, 1, q);
   };
   const skipped = {};
   const polyCCW = (g, m, pts) => {
@@ -180,10 +217,10 @@ export function flatten(db) {
   let patBudget = 600000; // pattern segments for the whole drawing
   const XL = [];
   const PG = []; // one group per pattern hatch, so each can be culled and skipped when too dense
-  const Z = (cx, z) => cx.zo + cx.zs * (z || 0);
   // exact geometry for object snaps (Float64, world coordinates): straight segments and true arcs
   const GX1 = [], GY1 = [], GX2 = [], GY2 = [], GZ1 = [], GZ2 = [], GL = [], GF = [];
-  const AX = [], AY = [], AR = [], AS = [], AW = [], AZ = [], AL = [];
+  // AQ: the world angle of the arc's own X axis; AutoCAD puts the quadrants there, turned with the block
+  const AX = [], AY = [], AR = [], AS = [], AW = [], AZ = [], AL = [], AQ = [];
   let geoBudget = 700000;
   const segRec = (m, x1, y1, z1, x2, y2, z2, layer, f) => {
     if (geoBudget-- <= 0) return;
@@ -191,21 +228,43 @@ export function flatten(db) {
     GX2.push(m[0] * x2 + m[2] * y2 + m[4]); GY2.push(m[1] * x2 + m[3] * y2 + m[5]);
     GZ1.push(z1); GZ2.push(z2); GL.push(layer); GF.push(f);
   };
-  const ptsRec = (m, pts, z, layer) => { for (let i = 2; i < pts.length; i += 2) segRec(m, pts[i - 2], pts[i - 1], z, pts[i], pts[i + 1], z, layer, 0); };
-  const arcRec = (m, cx0, cy0, r, a0, sw, z, layer) => {
-    const a = m[0], b = m[1], c = m[2], d = m[3], s1 = Math.hypot(a, b), s2 = Math.hypot(c, d);
-    if (Math.abs(a * c + b * d) > 1e-9 * s1 * s2 || Math.abs(s1 - s2) > 1e-9 * s1) { const pts = []; arcPts(pts, cx0, cy0, r, a0, a0 + sw, sw > 0); ptsRec(m, pts, z, layer); return; }
+  // a curve drawn as a broken line, from world x, y, z triples: good for «nearest», never offered as end or middle points
+  const ptsRec3 = (w, layer) => { for (let i = 3; i < w.length; i += 3) segRec(ID2, w[i - 3], w[i - 2], w[i - 1], w[i], w[i + 1], w[i + 2], layer, 0); };
+  const toWorld = (M, p3) => { const w = []; for (let i = 0; i < p3.length; i += 3) w.push(...W(M, p3[i], p3[i + 1], p3[i + 2])); return w; };
+  const xyOf = w => { const o = []; for (let i = 0; i < w.length; i += 3) o.push(w[i], w[i + 1]); return o; };
+  // an arc in the plane z = h of Mo. It stays a true arc when it still looks like one from above and keeps its height;
+  // otherwise (squeezed block, tilted plane) it is kept as a broken line, with its exact ends and centre as snap points
+  const arcRec = (Mo, h, cx0, cy0, r, a0, sw, layer, snapped) => {
+    const P = plane(Mo, h), m = P.m, a = m[0], b = m[1], c = m[2], d = m[3], s1 = Math.hypot(a, b), s2 = Math.hypot(c, d);
+    if (Math.abs(a * c + b * d) > 1e-9 * s1 * s2 || Math.abs(s1 - s2) > 1e-9 * s1 || Math.abs(P.a) > 1e-9 * s1 || Math.abs(P.b) > 1e-9 * s1) {
+      const pts = []; arcPts(pts, cx0, cy0, r, a0, a0 + sw, sw > 0);
+      const p3 = []; for (let i = 0; i < pts.length; i += 2) p3.push(pts[i], pts[i + 1], h);
+      ptsRec3(toWorld(Mo, p3), layer);
+      const part = Math.abs(sw) < TAU - 1e-9, on = t => W(Mo, cx0 + r * Math.cos(t), cy0 + r * Math.sin(t), h);
+      if (!snapped) {
+        snap(ID2, ...W(Mo, cx0, cy0, h), KIND.CENTER, layer, -1);
+        if (part) for (const t of [a0, a0 + sw]) snap(ID2, ...on(t), KIND.VERTEX, layer, -1);
+      }
+      // AutoCAD takes the middle on the arc itself and carries it over with the block, the quadrants too
+      if (part) snap(ID2, ...on(a0 + sw / 2), KIND.MID, layer, -1);
+      for (let q = 0; q < 4; q++) {
+        const qa = q * Math.PI / 2;
+        let u = sw > 0 ? qa - a0 : a0 - qa; u = ((u % TAU) + TAU) % TAU;
+        if (!part || u <= Math.abs(sw) + 1e-9) snap(ID2, ...on(qa), KIND.QUAD, layer, -1);
+      }
+      return;
+    }
     if (geoBudget-- <= 0) return;
     const phi = Math.atan2(b, a);
-    AX.push(a * cx0 + c * cy0 + m[4]); AY.push(b * cx0 + d * cy0 + m[5]); AR.push(r * s1); AZ.push(z); AL.push(layer);
+    AX.push(a * cx0 + c * cy0 + m[4]); AY.push(b * cx0 + d * cy0 + m[5]); AR.push(r * s1); AZ.push(pz(P, cx0, cy0)); AL.push(layer); AQ.push(phi);
     if (a * d - b * c > 0) { AS.push(a0 + phi); AW.push(sw); } else { AS.push(phi - a0); AW.push(-sw); }
   };
-  const bulgeRec = (m, x1, y1, x2, y2, bl, z, layer) => {
+  const bulgeRec = (Mo, h, x1, y1, x2, y2, bl, layer) => {
     const th = 4 * Math.atan(bl), dx = x2 - x1, dy = y2 - y1, ch = Math.hypot(dx, dy);
     if (!ch) return;
-    const r = ch / (2 * Math.sin(th / 2)), h = r * Math.cos(th / 2);
-    const cx0 = (x1 + x2) / 2 - dy / ch * h, cy0 = (y1 + y2) / 2 + dx / ch * h;
-    arcRec(m, cx0, cy0, Math.abs(r), Math.atan2(y1 - cy0, x1 - cx0), th, z, layer);
+    const r = ch / (2 * Math.sin(th / 2)), hh = r * Math.cos(th / 2);
+    const cx0 = (x1 + x2) / 2 - dy / ch * hh, cy0 = (y1 + y2) / 2 + dx / ch * hh;
+    arcRec(Mo, h, cx0, cy0, Math.abs(r), Math.atan2(y1 - cy0, x1 - cx0), th, layer, false);
   };
 
   const ent = (e, cx) => {
@@ -214,108 +273,138 @@ export function flatten(db) {
     const layer = ((e.layer === '0' || !e.layer) && cx.layer != null) ? cx.layer : layerOf(e.layer || '0');
     const ci = e.colorIndex ?? 256;
     const rgb = ci === 256 ? layers[layer].rgb : ci === 0 ? cx.color : (e.color != null && e.color >= 0 ? norm(e.color) : norm(ACI[ci]));
-    const m = cx.m, top = cx.depth === 0;
+    const M = cx.M, top = cx.depth === 0, geo = !cx.dim && !cx.nogeo;
     let lw = lwOf(e.lineweight ?? 29);
     if (lw === -1) lw = layers[layer].lw; else if (lw === -2) lw = cx.lw || 0;
     if (lw < 0) lw = 0;
     if (top) layers[layer].n++;
     switch (t) {
       case 'LINE': {
-        const a = e.startPoint, b = e.endPoint;
-        poly(grp(layer, rgb, 0, lw), m, [a.x, a.y, b.x, b.y]);
-        if (!cx.dim && !cx.nogeo) segRec(m, a.x, a.y, Z(cx, a.z), b.x, b.y, Z(cx, b.z), layer, 1);
-        if (top) { snap(m, a.x, a.y, Z(cx, a.z), KIND.VERTEX, layer, -1, rgb); snap(m, b.x, b.y, Z(cx, b.z), KIND.VERTEX, layer, -1, rgb); }
+        const a = Wp(M, e.startPoint), b = Wp(M, e.endPoint);
+        poly(grp(layer, rgb, 0, lw), ID2, [a[0], a[1], b[0], b[1]]);
+        if (geo) segRec(ID2, a[0], a[1], a[2], b[0], b[1], b[2], layer, 1);
+        if (top) { snap(ID2, a[0], a[1], a[2], KIND.VERTEX, layer, -1, rgb); snap(ID2, b[0], b[1], b[2], KIND.VERTEX, layer, -1, rgb); }
         break;
       }
       case 'LWPOLYLINE': case 'POLYLINE2D': case 'POLYLINE3D': {
-        const is3 = t === 'POLYLINE3D';
+        // a DXF of R12 has no POLYLINE3D: LibreDWG reads its 3D polyline as POLYLINE2D with flag 8
+        const is3 = t === 'POLYLINE3D' || (t === 'POLYLINE2D' && !!(e.flag & 8));
         // LWPOLYLINE keeps DWG flags: 512 closed, 16 has bulges, 32 has widths; POLYLINE2D/3D: 1 closed, 16/64 mesh/polyface
         if (t === 'POLYLINE2D' && (e.flag & 80)) break;
-        const closedF = t === 'LWPOLYLINE' ? !!(e.flag & 512) : !!closedF;
+        const closedF = t === 'LWPOLYLINE' ? !!(e.flag & 512) : !!(e.flag & 1);
         const v = (e.vertices || []).filter(p => !(p.flag & 16));
         if (!v.length) break;
-        const mm = is3 ? m : ocs(m, e), pts = [v[0].x, v[0].y];
-        for (let i = 1; i < v.length; i++) bulgeTo(pts, v[i - 1].x, v[i - 1].y, v[i].x, v[i].y, is3 ? 0 : v[i - 1].bulge);
-        const last = v[v.length - 1];
-        if (closedF && v.length > 2) bulgeTo(pts, last.x, last.y, v[0].x, v[0].y, is3 ? 0 : last.bulge);
+        // a closed polyline of two vertices has two segments, as a DONUT does
+        const n = v.length, nseg = closedF && n > 1 ? n : n - 1;
+        if (is3) {
+          // 3D polyline: vertices in world coordinates of the block
+          const w = v.map(p => Wp(M, p)), pts = [];
+          for (const q of w) pts.push(q[0], q[1]);
+          if (closedF && n > 1) pts.push(w[0][0], w[0][1]);
+          poly(grp(layer, rgb, 0, lw), ID2, pts);
+          if (geo) for (let i = 0; i < nseg; i++) { const a = w[i], b = w[(i + 1) % n]; segRec(ID2, a[0], a[1], a[2], b[0], b[1], b[2], layer, 1); }
+          if (top) for (const q of w) snap(ID2, q[0], q[1], q[2], KIND.VERTEX, layer, -1, rgb);
+          break;
+        }
+        // 2D polyline: a flat figure in its own plane at its elevation
+        const Mo = withOcs(M, e), h = e.elevation || v[0].z || 0, P = plane(Mo, h), mm = P.m, pts = [v[0].x, v[0].y];
+        for (let i = 1; i < n; i++) bulgeTo(pts, v[i - 1].x, v[i - 1].y, v[i].x, v[i].y, v[i - 1].bulge);
+        const last = v[n - 1];
+        if (closedF && n > 1) bulgeTo(pts, last.x, last.y, v[0].x, v[0].y, last.bulge);
         poly(grp(layer, rgb, 0, lw), mm, pts);
-        if (!is3) {
-          // wide polylines are drawn filled, as AutoCAD does (arrows, thick outlines)
-          const cw = t === 'LWPOLYLINE' ? (+e.constantWidth || 0) : 0, n = v.length, nseg = closedF && n > 2 ? n : n - 1;
-          const W0 = i => cw || (v[i].startWidth ?? e.startWidth ?? 0) || 0, W1 = i => cw || (v[i].endWidth ?? e.endWidth ?? 0) || 0;
-          let wide = false;
-          for (let i = 0; i < nseg && !wide; i++) wide = W0(i) > 0 || W1(i) > 0;
-          if (wide) wideRec(grp(layer, rgb, 4), mm, v, nseg, W0, W1, closedF && n > 2);
+        // wide polylines are drawn filled, as AutoCAD does (arrows, thick outlines)
+        const cw = t === 'LWPOLYLINE' ? (+e.constantWidth || 0) : 0;
+        const W0 = i => cw || (v[i].startWidth ?? e.startWidth ?? 0) || 0, W1 = i => cw || (v[i].endWidth ?? e.endWidth ?? 0) || 0;
+        let wide = false;
+        for (let i = 0; i < nseg && !wide; i++) wide = W0(i) > 0 || W1(i) > 0;
+        if (wide) wideRec(grp(layer, rgb, 4), mm, v, nseg, W0, W1, closedF && n > 1);
+        if (geo) for (let i = 0; i < nseg; i++) {
+          const p1 = v[i], p2 = v[(i + 1) % n];
+          if (p1.bulge) bulgeRec(Mo, h, p1.x, p1.y, p2.x, p2.y, p1.bulge, layer);
+          else segRec(mm, p1.x, p1.y, pz(P, p1.x, p1.y), p2.x, p2.y, pz(P, p2.x, p2.y), layer, 1);
         }
-        if (!cx.dim && !cx.nogeo) {
-          const zz = p => is3 ? Z(cx, p.z) : Z(cx, e.elevation || p.z || 0), n = v.length, segs = closedF && n > 2 ? n : n - 1;
-          for (let i = 0; i < segs; i++) {
-            const p1 = v[i], p2 = v[(i + 1) % n], bl = is3 ? 0 : p1.bulge;
-            if (bl) bulgeRec(mm, p1.x, p1.y, p2.x, p2.y, bl, zz(p1), layer);
-            else segRec(mm, p1.x, p1.y, zz(p1), p2.x, p2.y, zz(p2), layer, 1);
-          }
-        }
-        if (top) for (const p of v) snap(mm, p.x, p.y, is3 ? Z(cx, p.z) : Z(cx, e.elevation || p.z || 0), KIND.VERTEX, layer, -1, rgb);
+        if (top) for (const p of v) snap(mm, p.x, p.y, pz(P, p.x, p.y), KIND.VERTEX, layer, -1, rgb);
         break;
       }
       case 'CIRCLE': case 'ARC': {
-        const mm = ocs(m, e), c = e.center, pts = [];
+        const Mo = withOcs(M, e), c = e.center, h = c.z || 0, P = plane(Mo, h), mm = P.m, pts = [];
         if (t === 'CIRCLE') arcPts(pts, c.x, c.y, e.radius, 0, TAU, true);
         else arcPts(pts, c.x, c.y, e.radius, e.startAngle, e.endAngle, true);
         poly(grp(layer, rgb, 0, lw), mm, pts);
-        if (!cx.dim && !cx.nogeo) {
+        if (geo) {
           let sw = t === 'CIRCLE' ? TAU : e.endAngle - e.startAngle;
           while (sw <= 1e-12) sw += TAU;
           while (sw > TAU + 1e-9) sw -= TAU;
-          arcRec(mm, c.x, c.y, e.radius, t === 'CIRCLE' ? 0 : e.startAngle, sw, Z(cx, c.z), layer);
+          arcRec(Mo, h, c.x, c.y, e.radius, t === 'CIRCLE' ? 0 : e.startAngle, sw, layer, top);
         }
         if (top) {
-          snap(mm, c.x, c.y, Z(cx, c.z), KIND.CENTER, layer, -1, rgb);
-          if (t === 'ARC') { snap(mm, pts[0], pts[1], Z(cx, c.z), KIND.VERTEX, layer, -1, rgb); snap(mm, pts[pts.length - 2], pts[pts.length - 1], Z(cx, c.z), KIND.VERTEX, layer, -1, rgb); }
+          snap(mm, c.x, c.y, pz(P, c.x, c.y), KIND.CENTER, layer, -1, rgb);
+          if (t === 'ARC') { const x1 = pts[0], y1 = pts[1], x2 = pts[pts.length - 2], y2 = pts[pts.length - 1]; snap(mm, x1, y1, pz(P, x1, y1), KIND.VERTEX, layer, -1, rgb); snap(mm, x2, y2, pz(P, x2, y2), KIND.VERTEX, layer, -1, rgb); }
         }
         break;
       }
       case 'ELLIPSE': {
-        const c = e.center, M = e.majorAxisEndPoint, nz = e.extrusionDirection && e.extrusionDirection.z < -0.5 ? -1 : 1, pts = [];
-        ellPts(pts, c.x, c.y, M.x, M.y, e.axisRatio || 1, e.startAngle || 0, e.endAngle || TAU, nz, true);
-        poly(grp(layer, rgb, 0, lw), m, pts);
-        if (!cx.dim && !cx.nogeo) ptsRec(m, pts, Z(cx, c.z), layer);
-        if (top) snap(m, c.x, c.y, Z(cx, c.z), KIND.CENTER, layer, -1, rgb);
+        // centre and major axis are in world coordinates of the block, the minor axis turns 90° from it about the extrusion
+        const c = e.center, J = e.majorAxisEndPoint, d = e.extrusionDirection || { x: 0, y: 0, z: 1 }, k = e.axisRatio || 1;
+        const dl = Math.hypot(d.x || 0, d.y || 0, d.z ?? 1) || 1, nx = (d.x || 0) / dl, ny = (d.y || 0) / dl, nz = (d.z ?? 1) / dl;
+        const jz = J.z || 0, mx = (ny * jz - nz * J.y) * k, my = (nz * J.x - nx * jz) * k, mz = (nx * J.y - ny * J.x) * k;
+        const t0 = e.startAngle || 0, t1 = e.endAngle || TAU;
+        let sw = t1 - t0; while (sw <= 1e-12) sw += TAU; while (sw > TAU + 1e-9) sw -= TAU;
+        const at = q => { const cs = Math.cos(q), sn = Math.sin(q); return W(M, c.x + J.x * cs + mx * sn, c.y + J.y * cs + my * sn, (c.z || 0) + jz * cs + mz * sn); };
+        const N = Math.max(8, Math.min(144, Math.ceil(sw / (Math.PI / 36)))), w = [];
+        for (let i = 0; i <= N; i++) w.push(...at(t0 + sw * i / N));
+        poly(grp(layer, rgb, 0, lw), ID2, xyOf(w));
+        if (geo) ptsRec3(w, layer);
+        if (!cx.dim) {
+          snap(ID2, ...Wp(M, c), KIND.CENTER, layer, -1, rgb);
+          if (sw < TAU - 1e-9) {
+            snap(ID2, ...at(t0), KIND.VERTEX, layer, -1, rgb); snap(ID2, ...at(t0 + sw), KIND.VERTEX, layer, -1, rgb);
+            // the middle by length, as AutoCAD's snap has it, found once per ellipse of the block
+            if (e._mid == null) e._mid = halfLength((q) => { const cs = Math.cos(q), sn = Math.sin(q); return Math.hypot(-J.x * sn + mx * cs, -J.y * sn + my * cs, -jz * sn + mz * cs); }, t0, sw);
+            snap(ID2, ...at(e._mid), KIND.MID, layer, -1, rgb);
+          }
+          // quadrants are the ends of the axes
+          for (let q = 0; q < 4; q++) { const qa = q * Math.PI / 2; if ((((qa - t0) % TAU) + TAU) % TAU <= sw + 1e-9) snap(ID2, ...at(qa), KIND.QUAD, layer, -1, rgb); }
+        }
         break;
       }
       case 'SPLINE': {
         const cps = e.controlPoints || [];
-        const pts = cps.length >= 2 ? splinePts(cps, e.knots, e.degree, e.weights) : [];
-        if (pts.length < 4) for (const p of e.fitPoints || []) pts.push(p.x, p.y);
-        poly(grp(layer, rgb, 0, lw), m, pts);
-        if (!cx.dim && !cx.nogeo) ptsRec(m, pts, NaN, layer);
-        if (top && pts.length >= 4) { snap(m, pts[0], pts[1], NaN, KIND.VERTEX, layer, -1, rgb); snap(m, pts[pts.length - 2], pts[pts.length - 1], NaN, KIND.VERTEX, layer, -1, rgb); }
+        let p3 = cps.length >= 2 ? splinePts(cps, e.knots, e.degree, e.weights, true) : [];
+        if (p3.length < 6) { p3 = []; for (const p of e.fitPoints || []) p3.push(p.x, p.y, p.z || 0); }
+        const w = toWorld(M, p3);
+        poly(grp(layer, rgb, 0, lw), ID2, xyOf(w));
+        if (geo) ptsRec3(w, layer);
+        if (!cx.dim && w.length >= 6 && !e.closed) { snap(ID2, w[0], w[1], w[2], KIND.VERTEX, layer, -1, rgb); snap(ID2, w[w.length - 3], w[w.length - 2], w[w.length - 1], KIND.VERTEX, layer, -1, rgb); }
         break;
       }
       case 'POINT': {
-        const p = e.position;
-        if (!cx.dim) snap(m, p.x, p.y, Z(cx, p.z), KIND.POINT, layer, -1, rgb);
+        if (!cx.dim) snap(ID2, ...Wp(M, e.position), KIND.POINT, layer, -1, rgb);
         break;
       }
-      case 'TEXT': textBase(e, m, layer, rgb, cx.dim); break;
+      case 'TEXT': textBase(e, M, layer, rgb, cx.dim); break;
       case 'MTEXT': {
         const p = e.insertionPoint, d = e.direction;
         const rot = d && (d.x || d.y) ? Math.atan2(d.y, d.x) : (e.rotation || 0);
         const [ha, va] = apAlign(e.attachmentPoint);
-        addText(m, p.x, p.y, e.textHeight, rot, 1, cleanMText(e.text), ha, va, layer, rgb, e.lineSpacing, cx.dim);
+        addText(plane(M, p.z || 0).m, p.x, p.y, e.textHeight, rot, 1, cleanMText(e.text), ha, va, layer, rgb, e.lineSpacing, cx.dim);
         break;
       }
       case 'INSERT': {
         const b = blocks.get(String(e.name || '').toUpperCase());
-        const mm = ocs(m, e), ip = e.insertionPoint || { x: 0, y: 0, z: 0 };
+        const Mo = withOcs(M, e), ip = e.insertionPoint || { x: 0, y: 0, z: 0 };
         const sx = e.xScale || 1, sy = e.yScale || 1, sz = e.zScale || 1;
         const rows = Math.max(1, e.rowCount || 1), cols = Math.max(1, e.columnCount || 1);
-        if (b && b.entities && cx.depth < 12 && rows * cols <= 400) {
+        // a MINSERT is drawn whole up to 100 000 objects in all its copies (a single insert of any block is drawn); past
+        // that, or nested too deep, the drawing says it shows only part of the geometry
+        const many = b && b.entities && (cx.depth >= 12 || (rows * cols > 1 && rows * cols * Math.max(1, b.entities.length) > 1e5));
+        if (many) { truncated = true; skipped['большой массив блоков'] = (skipped['большой массив блоков'] || 0) + 1; }
+        if (b && b.entities && !many) {
           const bp = b.basePoint || { x: 0, y: 0, z: 0 };
-          const base = mul(mm, mul(Tm(ip.x, ip.y), Rm(e.rotation || 0))), tail = mul(Sm(sx, sy), Tm(-bp.x, -bp.y));
-          const sub = { zo: Z(cx, ip.z) - cx.zs * sz * (bp.z || 0), zs: cx.zs * sz, layer, color: rgb, lw, depth: cx.depth + 1, dim: cx.dim, nogeo: cx.nogeo };
+          const base = M3(Mo, M3(T3(ip.x, ip.y, ip.z), R3(e.rotation || 0))), tail = M3(S3(sx, sy, sz), T3(-bp.x, -bp.y, -(bp.z || 0)));
+          const sub = { layer, color: rgb, lw, depth: cx.depth + 1, dim: cx.dim, nogeo: cx.nogeo };
           for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-            sub.m = mul(mul(base, Tm(c * (e.columnSpacing || 0), r * (e.rowSpacing || 0))), tail);
+            sub.M = M3(M3(base, T3(c * (e.columnSpacing || 0), r * (e.rowSpacing || 0), 0)), tail);
             for (const be of b.entities) if (be.type !== 'ATTDEF') ent(be, sub);
           }
         }
@@ -323,7 +412,7 @@ export function flatten(db) {
         if (top) {
           ref = refs.length;
           refs.push({ name: String(e.name || ''), at: (e.attribs || []).map(a => [a.tag || a.attrTag || '', cleanText(a.text?.text)]).filter(a => a[1]) });
-          snap(mm, ip.x, ip.y, Z(cx, ip.z), KIND.INSERT, layer, ref, rgb);
+          snap(ID2, ...Wp(Mo, ip), KIND.INSERT, layer, ref, rgb);
         }
         for (const a of e.attribs || []) {
           if (!a || (a.flags & 1) || !a.text) continue;
@@ -331,16 +420,16 @@ export function flatten(db) {
           const ac = a.colorIndex ?? 256;
           const argb = ac === 256 ? layers[al].rgb : ac === 0 ? cx.color : (a.color != null && a.color >= 0 ? norm(a.color) : norm(ACI[ac]));
           if (a.mtextFlag && a.mtext?.text) {
-            const [ha, va] = apAlign(a.mtext.attachmentPoint);
-            addText(m, a.mtext.insertionPoint.x, a.mtext.insertionPoint.y, a.mtext.textHeight || a.text.textHeight, a.mtext.rotation || 0, 1, cleanMText(a.mtext.text), ha, va, al, argb, 1);
-          } else textBase(a.text, m, al, argb, false);
+            const [ha, va] = apAlign(a.mtext.attachmentPoint), q = a.mtext.insertionPoint;
+            addText(plane(M, q.z || 0).m, q.x, q.y, a.mtext.textHeight || a.text.textHeight, a.mtext.rotation || 0, 1, cleanMText(a.mtext.text), ha, va, al, argb, 1);
+          } else textBase(a.text, M, al, argb, false);
         }
         break;
       }
       case 'DIMENSION': {
         const b = blocks.get(String(e.name || '').toUpperCase());
         if (b && b.entities && cx.depth < 12) {
-          const sub = { m, zo: cx.zo, zs: cx.zs, layer, color: rgb, lw, depth: cx.depth + 1, dim: true };
+          const sub = { M, layer, color: rgb, lw, depth: cx.depth + 1, dim: true };
           for (const be of b.entities) ent(be, sub);
         }
         break;
@@ -348,13 +437,13 @@ export function flatten(db) {
       case 'ACAD_TABLE': {
         const b = blocksH.get(e.blockRecordHandle);
         if (b && b.entities && cx.depth < 12) {
-          const sub = { m, zo: cx.zo, zs: cx.zs, layer, color: rgb, lw, depth: cx.depth + 1, dim: cx.dim, nogeo: true };
+          const sub = { M, layer, color: rgb, lw, depth: cx.depth + 1, dim: cx.dim, nogeo: true };
           for (const be of b.entities) ent(be, sub);
         }
         break;
       }
       case 'HATCH': {
-        const mm = ocs(m, e), loops = [];
+        const mm = plane(withOcs(M, e), 0).m, loops = [];
         for (const p of e.boundaryPaths || []) { const pts = hatchPath(p); if (pts.length >= 6) loops.push(pts); }
         if (e.solidFill === 1 || e.gradientFlag === 1) { const g = grp(layer, rgb, 1); for (const l of loops) poly(g, mm, l, true); }
         else if (patBudget > 0 && loops.length && (e.definitionLines || []).length) {
@@ -373,20 +462,20 @@ export function flatten(db) {
         break;
       }
       case 'SOLID': case 'TRACE': {
-        const mm = ocs(m, e), a = e.corner1, b = e.corner2, c = e.corner3, d = e.corner4 || e.corner3;
-        if (a && b && c) poly(grp(layer, rgb, 1), mm, [a.x, a.y, b.x, b.y, d.x, d.y, c.x, c.y], true);
+        const a = e.corner1, b = e.corner2, c = e.corner3, d = e.corner4 || e.corner3;
+        if (a && b && c) poly(grp(layer, rgb, 1), plane(withOcs(M, e), a.z || 0).m, [a.x, a.y, b.x, b.y, d.x, d.y, c.x, c.y], true);
         break;
       }
       case '3DFACE': {
-        const cs = [e.corner1, e.corner2, e.corner3, e.corner4 || e.corner3].filter(Boolean), pts = [];
-        for (const p of cs) pts.push(p.x, p.y);
-        poly(grp(layer, rgb, 0, lw), m, pts, true);
+        const pts = [];
+        for (const p of [e.corner1, e.corner2, e.corner3, e.corner4 || e.corner3].filter(Boolean)) { const q = Wp(M, p); pts.push(q[0], q[1]); }
+        poly(grp(layer, rgb, 0, lw), ID2, pts, true);
         break;
       }
       case 'LEADER': {
         const pts = [];
-        for (const p of e.vertices || []) pts.push(p.x, p.y);
-        poly(grp(layer, rgb, 0, lw), m, pts);
+        for (const p of e.vertices || []) { const q = Wp(M, p); pts.push(q[0], q[1]); }
+        poly(grp(layer, rgb, 0, lw), ID2, pts);
         break;
       }
       case 'MULTILEADER': {
@@ -395,16 +484,16 @@ export function flatten(db) {
           const lp = sec.lastLeaderLinePoint;
           for (const ll of sec.leaderLines || []) {
             const pts = [];
-            for (const p of ll.vertices || []) pts.push(p.x, p.y);
-            if (lp) pts.push(lp.x, lp.y);
-            poly(g, m, pts);
+            for (const p of ll.vertices || []) { const q = Wp(M, p); pts.push(q[0], q[1]); }
+            if (lp) { const q = Wp(M, lp); pts.push(q[0], q[1]); }
+            poly(g, ID2, pts);
           }
           const dv = sec.doglegVector, dl = sec.doglegLength ?? 0;
-          if (lp && dv && e.doglegEnabled !== false && dl) poly(g, m, [lp.x, lp.y, lp.x + dv.x * dl, lp.y + dv.y * dl]);
+          if (lp && dv && e.doglegEnabled !== false && dl) { const q1 = Wp(M, lp), q2 = W(M, lp.x + dv.x * dl, lp.y + dv.y * dl, (lp.z || 0) + (dv.z || 0) * dl); poly(g, ID2, [q1[0], q1[1], q2[0], q2[1]]); }
         }
         if (e.textContent && e.textAnchor) {
           const d = e.textDirection, [ha, va] = apAlign(e.textAttachmentPoint);
-          addText(m, e.textAnchor.x, e.textAnchor.y, e.textHeight || 2.5, d && (d.x || d.y) ? Math.atan2(d.y, d.x) : (e.textRotation || 0), 1, cleanMText(e.textContent), ha, va, layer, rgb, e.textLineSpacingFactor);
+          addText(plane(M, e.textAnchor.z || 0).m, e.textAnchor.x, e.textAnchor.y, e.textHeight || 2.5, d && (d.x || d.y) ? Math.atan2(d.y, d.x) : (e.textRotation || 0), 1, cleanMText(e.textContent), ha, va, layer, rgb, e.textLineSpacingFactor);
         }
         break;
       }
@@ -412,9 +501,9 @@ export function flatten(db) {
         // infinite lines: drawn once the drawing's size is known
         const p = e.firstPoint, u = e.unitDirection;
         if (!p || !u) break;
-        const ux = m[0] * u.x + m[2] * u.y, uy = m[1] * u.x + m[3] * u.y, L = Math.hypot(ux, uy);
+        const q = Wp(M, p), ux = M[0] * u.x + M[1] * u.y + M[2] * (u.z || 0), uy = M[4] * u.x + M[5] * u.y + M[6] * (u.z || 0), uz = M[8] * u.x + M[9] * u.y + M[10] * (u.z || 0), L = Math.hypot(ux, uy);
         if (!L) break;
-        XL.push({ x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5], z: Z(cx, p.z), dx: ux / L, dy: uy / L, ray: t === 'RAY', layer, rgb, lw, geo: !cx.dim && !cx.nogeo });
+        XL.push({ x: q[0], y: q[1], z: q[2], dx: ux / L, dy: uy / L, dz: uz / L, ray: t === 'RAY', layer, rgb, lw, geo });
         break;
       }
       case 'ATTDEF': case 'VIEWPORT': break;
@@ -450,7 +539,7 @@ export function flatten(db) {
     return out;
   };
 
-  const root = { m: [1, 0, 0, 1, 0, 0], zo: 0, zs: 1, layer: null, color: INK, depth: 0, dim: false };
+  const root = { M: I3, layer: null, color: INK, depth: 0, dim: false };
   for (const e of top) { try { ent(e, root); } catch (err) { skipped['ошибка ' + e.type] = (skipped['ошибка ' + e.type] || 0) + 1; } }
 
   // Robust extents: ignore stray objects far from the drawing.
@@ -469,7 +558,7 @@ export function flatten(db) {
   for (const q of XL) {
     const x1 = q.ray ? q.x : q.x - q.dx * span, y1 = q.ray ? q.y : q.y - q.dy * span, x2 = q.x + q.dx * span, y2 = q.y + q.dy * span;
     grp(q.layer, q.rgb, 0, q.lw).d.push(x1, y1, x2, y2, NaN, NaN);
-    if (q.geo) segRec([1, 0, 0, 1, 0, 0], x1, y1, q.z, x2, y2, q.z, q.layer, 0);
+    if (q.geo) segRec(ID2, x1, y1, q.ray ? q.z : q.z - q.dz * span, x2, y2, q.z + q.dz * span, q.layer, 0);
   }
 
   const groups = [];
@@ -488,7 +577,7 @@ export function flatten(db) {
   const geo = {
     sx1: Float64Array.from(GX1), sy1: Float64Array.from(GY1), sx2: Float64Array.from(GX2), sy2: Float64Array.from(GY2),
     sz1: Float64Array.from(GZ1), sz2: Float64Array.from(GZ2), sl: Uint32Array.from(GL), sf: Uint8Array.from(GF),
-    ax: Float64Array.from(AX), ay: Float64Array.from(AY), ar: Float64Array.from(AR), as: Float64Array.from(AS), aw: Float64Array.from(AW), az: Float64Array.from(AZ), al: Uint32Array.from(AL)
+    ax: Float64Array.from(AX), ay: Float64Array.from(AY), ar: Float64Array.from(AR), as: Float64Array.from(AS), aw: Float64Array.from(AW), az: Float64Array.from(AZ), al: Uint32Array.from(AL), aq: Float64Array.from(AQ)
   };
   geo.grid = buildGrid(geo, box);
   return {

@@ -271,7 +271,17 @@ new MutationObserver(readTheme).observe(document.documentElement, { attributes: 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readTheme);
 
 // ---------- formatting ----------
-const f3 = v => Number.isFinite(v) ? v.toFixed(3) : '—';
+// A number is rounded as AutoCAD rounds it: first to the 15 significant digits a double holds for sure, then half away
+// from zero. toFixed rounds the binary value itself, and 1.0005, kept as 1.000499…, would come out as 1.000, not 1.001.
+const fixed = (v, d = 3) => {
+  const [m, e] = Math.abs(v).toExponential(14).split('e');
+  const D = m.replace('.', ''), k = +e + 1 + d;
+  let n = k > 0 ? BigInt(D.slice(0, k).padEnd(k, '0')) : 0n;
+  if (k >= 0 && k < D.length && D[k] >= '5') n++;
+  const s = n.toString().padStart(d + 1, '0');
+  return (v < 0 && n > 0n ? '-' : '') + (d ? s.slice(0, -d) + '.' + s.slice(-d) : s);
+};
+const f3 = v => Number.isFinite(v) ? fixed(v, 3) : '—';
 const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return (m > 10 && m < 20) ? c : k === 1 ? a : (k > 1 && k < 5) ? b : c; };
 const num = n => n.toLocaleString('ru-RU');
 const VER = { AC1015: 'DWG 2000', AC1018: 'DWG 2004', AC1021: 'DWG 2007', AC1024: 'DWG 2010', AC1027: 'DWG 2013', AC1032: 'DWG 2018' };
@@ -597,7 +607,7 @@ function pick(x, y, R = 26) {
     const sc = dd - BONUS[k];
     if (sc < bs) { bs = sc; best = { x: px, y: py, z: pz, k, l, r }; }
   };
-  const want = [false, os.node, os.end, os.ins, os.cen];
+  const want = [false, os.node, os.end, os.ins, os.cen, os.mid, os.quad];
   const sn = d.snaps;
   for (let i = 0; i < sn.k.length; i++) {
     if (!want[sn.k[i]] || !on[sn.l[i]]) continue;
@@ -635,7 +645,7 @@ function pick(x, y, R = 26) {
         close.push(id);
         if (!full && os.end) { const e1 = at(st), e2 = at(st + sw); take(e1[0], e1[1], z, KIND.VERTEX, l); take(e2[0], e2[1], z, KIND.VERTEX, l); }
         if (!full && os.mid) { const m = at(st + sw / 2); take(m[0], m[1], z, KIND.MID, l); }
-        if (os.quad) for (let q = 0; q < 4; q++) { const qa = q * Math.PI / 2; if (onArc(st, sw, qa)) { const p = at(qa); take(p[0], p[1], z, KIND.QUAD, l); } }
+        if (os.quad) for (let q = 0; q < 4; q++) { const qa = (G.aq ? G.aq[j] : 0) + q * Math.PI / 2; if (onArc(st, sw, qa)) { const p = at(qa); take(p[0], p[1], z, KIND.QUAD, l); } }
         if (os.near) take(np[0], np[1], z, KIND.NEAR, l);
         if (A) { const pa = Math.atan2(A.y - cy, A.x - cx); for (const b of [pa, pa + Math.PI]) if (onArc(st, sw, b)) { const p = at(b); take(p[0], p[1], z, KIND.PERP, l); } }
       }
@@ -1076,7 +1086,7 @@ const ymd = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.ge
 // staked first in the order they were staked, then what is left by name
 const exportOrder = () => [...MK.list].sort((a, b) => (!a.t - !b.t) || (a.t ? a.t.localeCompare(b.t) : byName(a, b)));
 function marksCsv() {
-  const [la, lb] = axLab(), c = v => Number.isFinite(v) ? v.toFixed(3).replace('.', ',') : '';
+  const [la, lb] = axLab(), c = v => Number.isFinite(v) ? fixed(v, 3).replace('.', ',') : '';
   const q = s => /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   const head = ['Имя', la[1] ? `${la[0]} (${la[1]})` : la[0], lb[1] ? `${lb[0]} (${lb[1]})` : lb[0], S.axes === 'geo' ? 'H' : 'Z', 'Статус', 'Вынесено', 'Кто вынес', 'Заметка'];
   const P = people(), rows = exportOrder().map(m => { const [a, b] = axes(m), w = staker(m, P); return [m.n, c(a), c(b), zOk(m) ? c(m.z) : '', m.t ? 'вынесено' : 'к выносу', m.t ? dt(m.t) : '', w ? w.name : '', m.note]; });
